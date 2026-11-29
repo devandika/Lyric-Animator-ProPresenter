@@ -204,7 +204,7 @@ export function ProPresenterLiveApp() {
   // Auto-Update State (electron-updater via GitHub Releases)
   const [updateState, setUpdateState] = useState({
     status: "idle",
-    currentVersion: "2.1.7",
+    currentVersion: "2.1.8",
     isPackaged: false,
     version: "",
     releaseNotes: "",

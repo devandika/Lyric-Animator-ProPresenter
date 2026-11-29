@@ -1454,23 +1454,29 @@ function buildPillFadeAnims(container, units, phase, totalSec, allowOpacityFade 
       : Math.min(totalSec * 0.45, 0.28);
     pillsToAnimate.forEach((pill) => {
       pill.style.opacity = "0";
-      pillAnims.push(
-        animate(
-          pill,
-          { opacity: enterFrames },
-          { duration: Math.max(0.16, pillFadeDuration), ease: "cubic-bezier(0.25, 0.1, 0.25, 1)" }
-        )
+      const tween = startWaapiTween(
+        pill,
+        { opacity: enterFrames },
+        {
+          durationSec: Math.max(0.16, pillFadeDuration),
+          easingCss: "cubic-bezier(0.25, 0.1, 0.25, 1)",
+          fallbackEase: [0.25, 0.1, 0.25, 1]
+        }
       );
+      if (tween) pillAnims.push(tween);
     });
   } else {
     pillsToAnimate.forEach((pill) => {
-      pillAnims.push(
-        animate(
-          pill,
-          { opacity: exitFrames },
-          { duration: totalSec, ease: "cubic-bezier(0.42, 0, 0.88, 0.18)" }
-        )
+      const tween = startWaapiTween(
+        pill,
+        { opacity: exitFrames },
+        {
+          durationSec: totalSec,
+          easingCss: "cubic-bezier(0.42, 0, 0.88, 0.18)",
+          fallbackEase: [0.42, 0, 0.88, 0.18]
+        }
       );
+      if (tween) pillAnims.push(tween);
     });
   }
   return pillAnims;
@@ -1485,21 +1491,29 @@ function buildHasBgLinePillAnims(units, phase, duration, stagger, allowOpacityFa
     const delay = index * stagger;
     if (phase === "enter") {
       pill.style.opacity = "0";
-      anims.push(
-        animate(
-          pill,
-          { opacity: enterFrames },
-          { duration: Math.max(0.16, duration * 0.55), delay, ease: "cubic-bezier(0.25, 0.1, 0.25, 1)" }
-        )
+      const tween = startWaapiTween(
+        pill,
+        { opacity: enterFrames },
+        {
+          durationSec: Math.max(0.16, duration * 0.55),
+          delaySec: delay,
+          easingCss: "cubic-bezier(0.25, 0.1, 0.25, 1)",
+          fallbackEase: [0.25, 0.1, 0.25, 1]
+        }
       );
+      if (tween) anims.push(tween);
     } else {
-      anims.push(
-        animate(
-          pill,
-          { opacity: exitFrames },
-          { duration, delay, ease: "cubic-bezier(0.42, 0, 0.88, 0.18)" }
-        )
+      const tween = startWaapiTween(
+        pill,
+        { opacity: exitFrames },
+        {
+          durationSec: duration,
+          delaySec: delay,
+          easingCss: "cubic-bezier(0.42, 0, 0.88, 0.18)",
+          fallbackEase: [0.42, 0, 0.88, 0.18]
+        }
       );
+      if (tween) anims.push(tween);
     }
   });
   return anims;
@@ -2704,11 +2718,33 @@ export async function runLyricAnimation({
     await waitAnimationsWithFallback([...animations, ...pillAnims], totalSec, abortSignal);
     if (phase === "enter" && !abortSignal?.aborted) {
       finalizeEnteredWaapiUnits(units, unitTweenAnims, to, toTransform, toBlurVal, toOpacity);
+      if (container && typeof container.querySelectorAll === "function") {
+        container.querySelectorAll(".lyric-line-pill.has-line-bg").forEach((pill) => {
+          pill.style.opacity = "1";
+        });
+      }
+      for (const pa of pillAnims) {
+        try {
+          pa?.cancel?.();
+        } catch (_) {}
+      }
     }
   } finally {
-    if (phase === "enter" && !abortSignal?.aborted && maskTargets.length > 0) {
-      maskTargets.forEach((el) => {
-        clearMaskClipStyle(el);
+    if (phase === "enter" && !abortSignal?.aborted) {
+      if (maskTargets.length > 0) {
+        maskTargets.forEach((el) => {
+          clearMaskClipStyle(el);
+        });
+      }
+      if (container && typeof container.querySelectorAll === "function") {
+        container.querySelectorAll(".lyric-line-pill.has-line-bg").forEach((pill) => {
+          pill.style.opacity = "1";
+        });
+      }
+      units.forEach((unit) => {
+        if (unit?.classList?.contains("has-line-bg")) {
+          unit.style.opacity = "1";
+        }
       });
     }
     onFinished();

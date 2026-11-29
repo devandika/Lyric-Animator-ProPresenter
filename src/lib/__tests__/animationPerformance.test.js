@@ -126,4 +126,28 @@ describe("Lyric Animation Performance & Responsiveness", () => {
       expect(brakesAtEnd, `Preset ${preset.id} exit easing [${x1}, ..., ${x2}, ${y2}] brakes at end`).toBe(false);
     }
   });
+
+  it("finalizes has-line-bg pill opacity to 1 after enter completes", async () => {
+    const unit = createFakeUnit();
+    const fakePill = createFakeUnit();
+    fakePill.style.opacity = "0";
+    fakePill.classList = { contains: (cls) => cls === "has-line-bg" };
+    const fakeContainer = {
+      dataset: {},
+      querySelectorAll(sel) {
+        if (sel === ".lyric-line-pill.has-line-bg") return [fakePill];
+        return [];
+      }
+    };
+
+    await runLyricAnimation({
+      container: fakeContainer,
+      units: [unit],
+      phase: "enter",
+      preset: ANIMATION_PRESETS["smooth-fade-slide"],
+      durationSeconds: 0.5
+    });
+
+    expect(fakePill.style.opacity).toBe("1");
+  });
 });

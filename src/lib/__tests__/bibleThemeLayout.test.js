@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  buildTextBoxBackdropKey,
   buildTextBoxVisuals,
   doesThemeHaveSlideMedia,
   doesThemeHaveSlideVideo,
@@ -299,5 +300,73 @@ describe("Bible Theme 1:1 Layout & Superscript Verse Numbers", () => {
     expect(resolvedFirman.primaryText).toBe(
       "¹⁹ Pada waktu itu datanglah Yesus dan berdiri di tengah-tengah mereka."
     );
+  });
+
+  it("keeps Liturgi/Scripture white header box backdrop visible and stable across consecutive slides with different element UUIDs", () => {
+    const whiteFill = {
+      enabled: true,
+      type: "color",
+      color: { r: 255, g: 255, b: 255, a: 1, css: "rgba(255, 255, 255, 1)" }
+    };
+    const slide1Header = {
+      id: "cue-1-ref-uuid",
+      isTextBox: true,
+      bounds: { x: 151.3, y: 60.2, width: 545.4, height: 73.6 },
+      fill: whiteFill,
+      stroke: { enabled: false },
+      textShape: { enabled: false },
+      text: {
+        plainText: "Berita Anugerah",
+        fontSize: 48,
+        fontFamily: "Montserrat, sans-serif",
+        fontWeight: 700,
+        textColor: { css: "rgba(0, 0, 0, 1)" }
+      }
+    };
+    const slide3Header = {
+      ...slide1Header,
+      id: "cue-3-ref-uuid",
+      text: { ...slide1Header.text, plainText: "1 Tawarikh 17:27" }
+    };
+    const slide3Body = {
+      id: "cue-3-body-uuid",
+      isTextBox: true,
+      bounds: { x: 151.3, y: 210, width: 1600, height: 620 },
+      fill: { enabled: false },
+      stroke: { enabled: false },
+      textShape: { enabled: false },
+      text: {
+        plainText: '"Kiranya Engkau sekarang berkenan memberkati keluarga hamba-Mu ini."',
+        fontSize: 64,
+        fontFamily: "Montserrat, sans-serif",
+        fontWeight: 700,
+        textColor: { css: "rgba(255, 255, 255, 1)" }
+      }
+    };
+
+    const slots = resolveLayoutTextSlots(
+      { source: "presentation-slide", layout: { elements: [slide3Body, slide3Header] } },
+      '1 Tawarikh 17:27\n"Kiranya Engkau sekarang berkenan memberkati keluarga hamba-Mu ini."'
+    );
+    expect(slots.secondarySlots).toHaveLength(1);
+    expect(slots.secondarySlots[0].text).toBe("1 Tawarikh 17:27");
+
+    const v1 = buildTextBoxVisuals(slide1Header, 1920, 1080, null);
+    const v3 = buildTextBoxVisuals(slots.secondarySlots[0].element, 1920, 1080, null);
+    expect(v3.hasBackdrop).toBe(true);
+    expect(v3.effectiveFill?.color?.css).toBe("rgba(255, 255, 255, 1)");
+
+    // Different cue UUIDs with identical white box geometry & fill share the same stable backdrop key
+    const key1 = buildTextBoxBackdropKey("tb-sec-backdrop", slide1Header, v1, 0);
+    const key3 = buildTextBoxBackdropKey("tb-sec-backdrop", slide3Header, v3, 0);
+    expect(key3).toBe(key1);
+
+    // A differently positioned or colored box gets a distinct key so it crossfades cleanly
+    const movedHeader = {
+      ...slide3Header,
+      bounds: { ...slide3Header.bounds, y: 400 }
+    };
+    const keyMoved = buildTextBoxBackdropKey("tb-sec-backdrop", movedHeader, v3, 0);
+    expect(keyMoved).not.toBe(key3);
   });
 });

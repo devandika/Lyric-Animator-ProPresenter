@@ -646,17 +646,54 @@ export function TextBoxBackdrop({
   );
 }
 
-function SlideBackdropFadeItem({ item, onExited }) {
+export function buildTextBoxBackdropKey(prefix, element, visuals, fallbackSlot = 0) {
+  if (!element) return `${prefix}:${fallbackSlot}`;
+  const b = element.bounds || {};
+  const f = visuals?.effectiveFill || element.fill || {};
+  const s = visuals?.effectiveStroke || element.stroke || {};
+  const fillSig = f.enabled
+    ? f.type === "color"
+      ? `c:${f.color?.css || ""}`
+      : f.type === "gradient"
+      ? `g:${f.angle || 0}:${(f.stops || []).map((st) => `${st.position}:${st.color}`).join(",")}`
+      : f.type === "blur"
+      ? `b:${f.blurPx || 0}:${f.saturation ?? 1}`
+      : `m:${f.sourceFilePath || f.fileUrl || f.type || ""}`
+    : "nofill";
+  const strokeSig = s.enabled ? `s:${s.width || 1}:${s.color?.css || ""}` : "nostroke";
+  const rot = Math.round((Number(element.rotation) || 0) * 10);
+  return `${prefix}:${fallbackSlot}:${Math.round(b.x || 0)},${Math.round(b.y || 0)},${Math.round(
+    b.width || 0
+  )},${Math.round(b.height || 0)}:${rot}:${fillSig}:${strokeSig}`;
+}
+
+export function SlideBackdropFadeItem({ item, onExited }) {
   const wrapRef = useRef(null);
   const animRef = useRef(null);
   const phaseRef = useRef("");
+  const transitionRef = useRef(item.transition);
+  transitionRef.current = item.transition;
+  const wasPresentRef = useRef(item.wasPresent);
+  wasPresentRef.current = item.wasPresent;
 
   useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el) return undefined;
 
-    const cancelAnim = () => {
+    const readLiveOpacity = (fallback) => {
+      try {
+        const computed = parseFloat(getComputedStyle(el).opacity);
+        if (Number.isFinite(computed)) return computed;
+      } catch (_) {}
+      const inline = parseFloat(el.style.opacity);
+      return Number.isFinite(inline) ? inline : fallback;
+    };
+
+    const cancelAnim = (preserveLiveOpacity = false) => {
       if (animRef.current) {
+        if (preserveLiveOpacity) {
+          el.style.opacity = String(readLiveOpacity(1));
+        }
         try {
           animRef.current.cancel();
         } catch (_) {}
@@ -664,23 +701,26 @@ function SlideBackdropFadeItem({ item, onExited }) {
       }
     };
 
-    const isCut = isCutTransition(item.transition);
+    const currentTransition = transitionRef.current;
+    const isCut = isCutTransition(currentTransition);
     const durationMs = isCut
       ? 0
-      : Math.max(16, Math.round((Number(item.transition?.durationSeconds) || 0.5) * 1000));
+      : Math.max(16, Math.round((Number(currentTransition?.durationSeconds) || 0.5) * 1000));
 
     if (item.phase === "active") {
       if (phaseRef.current === "active") return undefined;
       phaseRef.current = "active";
-      cancelAnim();
+      const fromOp = wasPresentRef.current ? readLiveOpacity(1) : 0;
+      cancelAnim(false);
 
-      if (durationMs <= 0) {
+      if (durationMs <= 0 || fromOp >= 0.99 || typeof el.animate !== "function") {
         el.style.opacity = "1";
-        return undefined;
+        return () => {
+          phaseRef.current = "";
+          cancelAnim(true);
+        };
       }
 
-      const computedOp = parseFloat(getComputedStyle(el).opacity);
-      const fromOp = item.wasPresent && Number.isFinite(computedOp) ? computedOp : 0;
       el.style.opacity = String(fromOp);
       const anim = el.animate([{ opacity: fromOp }, { opacity: 1 }], {
         duration: durationMs,
@@ -693,7 +733,7 @@ function SlideBackdropFadeItem({ item, onExited }) {
       const done = () => {
         if (canceled) return;
         el.style.opacity = "1";
-        cancelAnim();
+        cancelAnim(false);
       };
       const timer = setTimeout(done, durationMs + 40);
       anim.finished
@@ -707,21 +747,24 @@ function SlideBackdropFadeItem({ item, onExited }) {
       return () => {
         canceled = true;
         clearTimeout(timer);
-        cancelAnim();
+        phaseRef.current = "";
+        cancelAnim(true);
       };
     }
 
     if (item.phase === "exiting") {
       if (phaseRef.current === "exiting") return undefined;
       phaseRef.current = "exiting";
-      const computedOp = parseFloat(getComputedStyle(el).opacity);
-      const fromOp = Number.isFinite(computedOp) ? computedOp : 1;
-      cancelAnim();
+      const fromOp = readLiveOpacity(1);
+      cancelAnim(false);
 
-      if (durationMs <= 0 || fromOp <= 0.01) {
+      if (durationMs <= 0 || fromOp <= 0.01 || typeof el.animate !== "function") {
         el.style.opacity = "0";
         onExited(item.key);
-        return undefined;
+        return () => {
+          phaseRef.current = "";
+          cancelAnim(false);
+        };
       }
 
       el.style.opacity = String(fromOp);
@@ -738,7 +781,7 @@ function SlideBackdropFadeItem({ item, onExited }) {
         if (canceled || finished) return;
         finished = true;
         el.style.opacity = "0";
-        cancelAnim();
+        cancelAnim(false);
         onExited(item.key);
       };
       const timer = setTimeout(done, durationMs + 40);
@@ -754,12 +797,13 @@ function SlideBackdropFadeItem({ item, onExited }) {
       return () => {
         canceled = true;
         clearTimeout(timer);
-        cancelAnim();
+        phaseRef.current = "";
+        cancelAnim(true);
       };
     }
 
     return undefined;
-  }, [item.key, item.phase, item.transition, item.wasPresent, onExited]);
+  }, [item.key, item.phase, onExited]);
 
   return (
     <div
@@ -782,7 +826,7 @@ function SlideBackdropFadeItem({ item, onExited }) {
   );
 }
 
-function SlideBackdropStack({
+export function SlideBackdropStack({
   elements,
   visible,
   triggerKey,
@@ -1204,22 +1248,57 @@ export function ThemedLyricStage({
     doesThemeHaveSlideVideo(themeInfo) || doesThemeHaveSlideVideo(displayedThemeInfo);
   const rawSlideTransition =
     themeInfo?.cueSlideTransition || slideTransition || DEFAULT_PROPRESENTER_TRANSITION;
-  const effectiveSlideTransition = hasSlideVideoTransition
-    ? { type: "dissolve", name: "Fade", durationSeconds: 0.5, direction: "left", source: "video-slide-fade" }
-    : animationEnabled === false
-    ? offTransitionMode === "cut"
-      ? { type: "cut", name: "Cut", durationSeconds: 0, direction: "left", source: "user-off-mode" }
-      : {
-          type: "dissolve",
-          name: "Fade",
-          durationSeconds:
-            Number(rawSlideTransition?.durationSeconds) > 0.01
-              ? Number(rawSlideTransition.durationSeconds)
-              : 0.5,
+  const rawTrType = rawSlideTransition?.type || "";
+  const rawTrName = rawSlideTransition?.name || "";
+  const rawTrDuration = Number(rawSlideTransition?.durationSeconds) || 0;
+  const rawTrDirection = rawSlideTransition?.direction || "left";
+  const rawTrSource = rawSlideTransition?.source || "";
+
+  const effectiveSlideTransition = useMemo(() => {
+    if (hasSlideVideoTransition) {
+      return {
+        type: "dissolve",
+        name: "Fade",
+        durationSeconds: 0.5,
+        direction: "left",
+        source: "video-slide-fade"
+      };
+    }
+    if (animationEnabled === false) {
+      if (offTransitionMode === "cut") {
+        return {
+          type: "cut",
+          name: "Cut",
+          durationSeconds: 0,
           direction: "left",
           source: "user-off-mode"
-        }
-    : rawSlideTransition;
+        };
+      }
+      return {
+        type: "dissolve",
+        name: "Fade",
+        durationSeconds: rawTrDuration > 0.01 ? rawTrDuration : 0.5,
+        direction: "left",
+        source: "user-off-mode"
+      };
+    }
+    return {
+      type: rawTrType || DEFAULT_PROPRESENTER_TRANSITION.type,
+      name: rawTrName || DEFAULT_PROPRESENTER_TRANSITION.name,
+      durationSeconds: rawTrDuration,
+      direction: rawTrDirection,
+      source: rawTrSource || DEFAULT_PROPRESENTER_TRANSITION.source
+    };
+  }, [
+    hasSlideVideoTransition,
+    animationEnabled,
+    offTransitionMode,
+    rawTrType,
+    rawTrName,
+    rawTrDuration,
+    rawTrDirection,
+    rawTrSource
+  ]);
   const shouldWaitForExit = animationEnabled !== false;
 
   const latestThemeInfoRef = useRef(themeInfo);
@@ -1474,13 +1553,14 @@ export function ThemedLyricStage({
   }
 
   // Merge active TextBoxBackdrops into SlideBackdropStack so boxes fade smoothly
-  // when transitioning between unthemed slides (no box) and themed slides (with box).
+  // when transitioning between unthemed slides (no box) and themed slides (with box),
+  // while keeping identical boxes solid across consecutive Liturgi slides.
   const combinedBackdropElements = useMemo(() => {
     const list = [...backdropElements];
     if (primaryVisuals?.hasBackdrop && primaryTextEl) {
       list.push({
         ...primaryTextEl,
-        id: `tb-backdrop:${primaryTextEl.id || "primary"}`,
+        id: buildTextBoxBackdropKey("tb-backdrop", primaryTextEl, primaryVisuals, "primary"),
         fill: primaryVisuals.effectiveFill || { enabled: false },
         stroke: primaryVisuals.effectiveStroke || { enabled: false },
         shadow: primaryVisuals.effectiveShadow || null,
@@ -1491,7 +1571,7 @@ export function ThemedLyricStage({
       if (slot?.visuals?.hasBackdrop && slot.element && secondaryTextActive) {
         list.push({
           ...slot.element,
-          id: `tb-sec-backdrop:${slot.element.id || idx}`,
+          id: buildTextBoxBackdropKey("tb-sec-backdrop", slot.element, slot.visuals, idx),
           fill: slot.visuals.effectiveFill || { enabled: false },
           stroke: slot.visuals.effectiveStroke || { enabled: false },
           shadow: slot.visuals.effectiveShadow || null,
