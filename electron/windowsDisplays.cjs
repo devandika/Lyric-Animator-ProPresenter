@@ -155,6 +155,7 @@ function getWindowsDisplays() {
     const width = dm.dmPelsWidth || 0;
     const height = dm.dmPelsHeight || 0;
     const hz = dm.dmDisplayFrequency || 60;
+    const hzLabel = hz > 1 ? ` @ ${hz}Hz` : "";
     const idx = displays.length;
 
     displays.push({
@@ -168,7 +169,7 @@ function getWindowsDisplays() {
       width,
       height,
       hz,
-      label: `Layar ${idx + 1} (${width}x${height})`
+      label: `Layar ${idx + 1} (${width}x${height}${hzLabel})`
     });
   }
 

@@ -194,6 +194,7 @@ export function ProPresenterLiveApp() {
   const [selectedScreenIndex, setSelectedScreenIndex] = useState(1);
   const [isProjectorLive, setIsProjectorLive] = useState(false);
   const [isLivePopoutOpen, setIsLivePopoutOpen] = useState(false);
+  const [showLocalPreviewWhileLive, setShowLocalPreviewWhileLive] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showRemoteModal, setShowRemoteModal] = useState(false);
   const [remoteClientCount, setRemoteClientCount] = useState(0);
@@ -203,7 +204,7 @@ export function ProPresenterLiveApp() {
   // Auto-Update State (electron-updater via GitHub Releases)
   const [updateState, setUpdateState] = useState({
     status: "idle",
-    currentVersion: "2.1.6",
+    currentVersion: "2.1.7",
     isPackaged: false,
     version: "",
     releaseNotes: "",
@@ -214,6 +215,15 @@ export function ProPresenterLiveApp() {
   });
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const dismissedUpdateVersionRef = useRef("");
+
+  useEffect(() => {
+    if (!isProjectorLive && !isLivePopoutOpen) {
+      setShowLocalPreviewWhileLive(false);
+    }
+  }, [isProjectorLive, isLivePopoutOpen]);
+
+  const isExternalStageActive = isProjectorLive || isLivePopoutOpen;
+  const pauseLocalStageForGpu = isExternalStageActive && !showLocalPreviewWhileLive;
 
   useEffect(() => {
     const api = window.electronAPI;
@@ -2100,6 +2110,16 @@ export function ProPresenterLiveApp() {
                     toolbar
                     onChange={(mode) => setConfig({ ...config, offTransitionMode: mode })}
                   />
+                  {isExternalStageActive && showLocalPreviewWhileLive && (
+                    <button
+                      type="button"
+                      className="btn-gpu-saver-toggle"
+                      onClick={() => setShowLocalPreviewWhileLive(false)}
+                      title="Istirahatkan render animasi & video duplikat di jendela kontrol agar FPS Output Proyektor maksimal"
+                    >
+                      Hemat GPU
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={`btn-popout-sm ${isLivePopoutOpen ? "active" : ""}`}
@@ -2147,42 +2167,87 @@ export function ProPresenterLiveApp() {
                 </div>
 
                 <div ref={stageViewportRef} className="stage-viewport">
-                  {/* Layer 1: Direct ProPresenter Media Video/Image */}
-                  <MediaLayer
-                    media={activeMedia}
-                    transition={layerTransitions.media}
-                  />
+                  {pauseLocalStageForGpu ? (
+                    <div className="stage-gpu-saver">
+                      <div className="stage-gpu-saver-pill">
+                        <span className="stage-gpu-saver-dot" />
+                        <span>
+                          {isProjectorLive
+                            ? "OUTPUT LIVE AKTIF — FOKUS FPS PROYEKTOR"
+                            : "POP-OUT PREVIEW AKTIF — HEMAT GPU"}
+                        </span>
+                      </div>
 
-                  {/* Layer 2: ProPresenter Theme 1:1 + After Effects Text Animation (or ProPresenter Slide transition when OFF) */}
-                  <ThemedLyricStage
-                    text={displaySlideText}
-                    themeInfo={themeInfo}
-                    presetId={stageEffectiveSlide.presetId}
-                    durationSeconds={stageEffectiveSlide.durationSeconds}
-                    animationEnabled={stageEffectiveSlide.animationEnabled}
-                    offTransitionMode={stageEffectiveSlide.offTransitionMode}
-                    textEffectEnabled={stageEffectiveSlide.textEffectEnabled}
-                    textEffectId={config.textEffectId || "ae-wiggle-pos"}
-                    textEffectIntensity={config.textEffectIntensity ?? 1.0}
-                    textEffectSpeed={config.textEffectSpeed ?? 1.0}
-                    slideTransition={layerTransitions.slide}
-                    countdownConfig={config.countdownOverlay}
-                    countdownRuntime={countdownRuntime}
-                    isInteractiveCountdown={true}
-                    onCountdownPositionChange={handleCountdownPositionChange}
-                    onCountdownFontSizeChange={handleCountdownFontSizeChange}
-                  />
+                      <div className="stage-gpu-saver-body">
+                        {displaySlideText ? (
+                          <p className="stage-gpu-saver-lyric">{displaySlideText}</p>
+                        ) : (
+                          <p className="stage-gpu-saver-empty">
+                            {activeMedia
+                              ? "Media latar sedang tampil tanpa teks lirik"
+                              : "Menunggu slide atau media dari ProPresenter..."}
+                          </p>
+                        )}
+                        {activeMedia?.name && (
+                          <span className="stage-gpu-saver-media">
+                            Media: {activeMedia.name}
+                          </span>
+                        )}
+                      </div>
 
-                  {/* Layer 3: Messages Layer */}
-                  {showMessageOverlay && (
-                    <div className="pro-message-overlay">{proMeta.stageMessage}</div>
-                  )}
-
-                  {!isSlideActive && !activeMedia && (
-                    <div className="stage-placeholder">
-                      <p>Menunggu slide atau media dari ProPresenter...</p>
-                      <small>Tampilan mengikuti Theme &amp; Layer aktif di ProPresenter secara otomatis</small>
+                      <div className="stage-gpu-saver-footer">
+                        <small>
+                          Preview animasi lokal diistirahatkan otomatis agar kelancaran Output maksimal
+                        </small>
+                        <button
+                          type="button"
+                          className="btn-gpu-saver-resume"
+                          onClick={() => setShowLocalPreviewWhileLive(true)}
+                        >
+                          Tampilkan Preview Lokal
+                        </button>
+                      </div>
                     </div>
+                  ) : (
+                    <>
+                      {/* Layer 1: Direct ProPresenter Media Video/Image */}
+                      <MediaLayer
+                        media={activeMedia}
+                        transition={layerTransitions.media}
+                      />
+
+                      {/* Layer 2: ProPresenter Theme 1:1 + After Effects Text Animation (or ProPresenter Slide transition when OFF) */}
+                      <ThemedLyricStage
+                        text={displaySlideText}
+                        themeInfo={themeInfo}
+                        presetId={stageEffectiveSlide.presetId}
+                        durationSeconds={stageEffectiveSlide.durationSeconds}
+                        animationEnabled={stageEffectiveSlide.animationEnabled}
+                        offTransitionMode={stageEffectiveSlide.offTransitionMode}
+                        textEffectEnabled={stageEffectiveSlide.textEffectEnabled}
+                        textEffectId={config.textEffectId || "ae-wiggle-pos"}
+                        textEffectIntensity={config.textEffectIntensity ?? 1.0}
+                        textEffectSpeed={config.textEffectSpeed ?? 1.0}
+                        slideTransition={layerTransitions.slide}
+                        countdownConfig={config.countdownOverlay}
+                        countdownRuntime={countdownRuntime}
+                        isInteractiveCountdown={true}
+                        onCountdownPositionChange={handleCountdownPositionChange}
+                        onCountdownFontSizeChange={handleCountdownFontSizeChange}
+                      />
+
+                      {/* Layer 3: Messages Layer */}
+                      {showMessageOverlay && (
+                        <div className="pro-message-overlay">{proMeta.stageMessage}</div>
+                      )}
+
+                      {!isSlideActive && !activeMedia && (
+                        <div className="stage-placeholder">
+                          <p>Menunggu slide atau media dari ProPresenter...</p>
+                          <small>Tampilan mengikuti Theme &amp; Layer aktif di ProPresenter secara otomatis</small>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </div>

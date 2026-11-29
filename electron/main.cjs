@@ -7,9 +7,14 @@ const path = require("path");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
-app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+app.commandLine.appendSwitch(
+  "disable-features",
+  "CalculateNativeWinOcclusion,UseEcoQoSForBackgroundProcess"
+);
+app.commandLine.appendSwitch("force_high_performance_gpu");
 app.commandLine.appendSwitch("enable-accelerated-video-decode");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
+app.commandLine.appendSwitch("enable-zero-copy");
 
 const APP_PNG_ICON_PATH = path.join(__dirname, "assets/app-icon.png");
 const APP_ICON_PATH = path.join(
@@ -427,6 +432,15 @@ function createMainWindow() {
   });
 }
 
+function applyProjectorBounds(win, bounds) {
+  if (!win || win.isDestroyed() || !bounds) return;
+  const { x, y, width, height } = bounds;
+  win.setBounds({ x, y, width, height }, false);
+  // Re-apply bounds once for Windows mixed-DPI monitors so content size matches physical monitor
+  win.setBounds({ x, y, width, height }, false);
+  enforceAlwaysOnTop(win);
+}
+
 function openProjectorOnDisplay(displayIndex = 1) {
   let targetDisplay = null;
   if (process.platform === "win32") {
@@ -449,17 +463,22 @@ function openProjectorOnDisplay(displayIndex = 1) {
   const { x, y, width, height } = targetDisplay.bounds;
 
   if (projectorWindow && !projectorWindow.isDestroyed()) {
-    projectorWindow.setFullScreen(false);
-    projectorWindow.setBounds({ x, y, width, height });
-    // Re-apply bounds once for Windows mixed-DPI monitors before entering fullscreen
-    projectorWindow.setBounds({ x, y, width, height });
-    projectorWindow.setFullScreen(true);
-    projectorWindow.show();
-    projectorWindow.focus();
+    if (projectorWindow.isFullScreen()) {
+      projectorWindow.setFullScreen(false);
+    }
+    applyProjectorBounds(projectorWindow, { x, y, width, height });
+    if (typeof projectorWindow.showInactive === "function") {
+      projectorWindow.showInactive();
+    } else {
+      projectorWindow.show();
+    }
+    enforceAlwaysOnTop(projectorWindow);
     notifyProjectorStatus();
     return;
   }
 
+  // Borderless DWM-composed topmost window (matches livePopoutWindow's smooth swapchain
+  // and avoids Windows exclusive fullscreen / background FPS driver throttling)
   projectorWindow = new BrowserWindow({
     x,
     y,
@@ -470,6 +489,17 @@ function openProjectorOnDisplay(displayIndex = 1) {
     icon: APP_ICON_PATH,
     frame: false,
     fullscreen: false,
+    fullscreenable: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    thickFrame: false,
+    hasShadow: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    enableLargerThanScreen: true,
+    autoHideMenuBar: true,
     backgroundColor: "#000000",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -480,11 +510,18 @@ function openProjectorOnDisplay(displayIndex = 1) {
     }
   });
 
+  projectorWindow.setMenuBarVisibility(false);
+  projectorWindow.setMenu(null);
   projectorWindow.webContents.setBackgroundThrottling(false);
-  projectorWindow.setBounds({ x, y, width, height });
-  projectorWindow.setBounds({ x, y, width, height });
-  projectorWindow.setFullScreen(true);
-  projectorWindow.show();
+  attachAlwaysOnTopGuards(projectorWindow);
+  applyProjectorBounds(projectorWindow, { x, y, width, height });
+
+  if (typeof projectorWindow.showInactive === "function") {
+    projectorWindow.showInactive();
+  } else {
+    projectorWindow.show();
+  }
+  enforceAlwaysOnTop(projectorWindow);
 
   projectorWindow.loadFile(path.join(__dirname, "../dist/index.html"), {
     query: { mode: "projector" }
@@ -572,16 +609,20 @@ ipcMain.handle("get-screens", () => {
   try {
     const winDisplays = getWindowsDisplays();
     if (winDisplays.length > 0) {
-      return winDisplays.map((d) => ({
-        id: d.deviceName,
-        index: d.index,
-        label: `Layar ${d.index + 1} (${d.width}x${d.height})`,
-        width: d.width,
-        height: d.height,
-        hz: d.hz,
-        isPrimary: d.isPrimary,
-        monitorName: d.monitorName
-      }));
+      return winDisplays.map((d) => {
+        const hzNum = Math.round(Number(d.hz) || 0);
+        const hzLabel = hzNum > 1 ? ` @ ${hzNum}Hz` : "";
+        return {
+          id: d.deviceName,
+          index: d.index,
+          label: `Layar ${d.index + 1} (${d.width}x${d.height}${hzLabel})`,
+          width: d.width,
+          height: d.height,
+          hz: hzNum || 60,
+          isPrimary: d.isPrimary,
+          monitorName: d.monitorName
+        };
+      });
     }
   } catch (err) {
     console.warn("Windows Win32 display query failed, using Electron fallback:", err);
@@ -593,12 +634,15 @@ ipcMain.handle("get-screens", () => {
     const scale = d.scaleFactor || 1;
     const width = Math.round(d.bounds.width * scale);
     const height = Math.round(d.bounds.height * scale);
+    const hzNum = Math.round(Number(d.displayFrequency) || 0);
+    const hzLabel = hzNum > 1 ? ` @ ${hzNum}Hz` : "";
     return {
       id: d.id,
       index,
-      label: `Layar ${index + 1} (${width}x${height})`,
+      label: `Layar ${index + 1} (${width}x${height}${hzLabel})`,
       width,
       height,
+      hz: hzNum || 60,
       isPrimary: d.id === primaryId
     };
   });

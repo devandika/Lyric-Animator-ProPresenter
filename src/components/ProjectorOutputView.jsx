@@ -74,21 +74,27 @@ export function ProjectorOutputView({ isPopout = false }) {
 
     bc.postMessage({ type: "REQUEST_STATE" });
 
+    const allowHtmlFullscreen = isPopout || !window.electronAPI;
     const toggleFullscreen = () => {
+      if (!allowHtmlFullscreen) return;
       if (!document.fullscreenElement) {
         document.documentElement.requestFullscreen().catch(() => {});
       } else {
         document.exitFullscreen().catch(() => {});
       }
     };
-    window.addEventListener("dblclick", toggleFullscreen);
+    if (allowHtmlFullscreen) {
+      window.addEventListener("dblclick", toggleFullscreen);
+    }
 
     return () => {
       bcRef.current = null;
       bc.close();
-      window.removeEventListener("dblclick", toggleFullscreen);
+      if (allowHtmlFullscreen) {
+        window.removeEventListener("dblclick", toggleFullscreen);
+      }
     };
-  }, []);
+  }, [isPopout]);
 
   // Forward shortcuts triggered from detached Live Program Preview window to main window
   useEffect(() => {

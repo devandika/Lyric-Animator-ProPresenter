@@ -1123,6 +1123,9 @@ input:focus, select:focus {
   display: flex;
   align-items: center;
   justify-content: center;
+  contain: layout paint style;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 .projector-screen.transparent {
@@ -1139,6 +1142,7 @@ input:focus, select:focus {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  contain: layout paint style;
 }
 
 .popout-stage-canvas {
@@ -1148,6 +1152,128 @@ input:focus, select:focus {
   overflow: hidden;
   background: #000000;
   border-radius: 0 !important;
+  contain: layout paint style;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+/* GPU-Saver Local Preview Monitor when Projector / Pop-out is Active */
+.stage-gpu-saver {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  background: #0b0c0f;
+  color: #f4f4f5;
+  text-align: center;
+  z-index: 5;
+}
+
+.stage-gpu-saver-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: #14171f;
+  border: 1px solid #27272a;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #e4e4e7;
+}
+
+.stage-gpu-saver-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--live-green);
+  flex-shrink: 0;
+}
+
+.stage-gpu-saver-body {
+  flex: 1;
+  width: 100%;
+  max-width: 88%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.stage-gpu-saver-lyric {
+  margin: 0;
+  font-size: clamp(0.95rem, 1.8vw, 1.35rem);
+  font-weight: 600;
+  line-height: 1.45;
+  color: #fafafa;
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.stage-gpu-saver-empty {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #71717a;
+}
+
+.stage-gpu-saver-media {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: #18181b;
+  border: 1px solid #27272a;
+  font-size: 0.72rem;
+  color: #a1a1aa;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stage-gpu-saver-footer {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #1f2229;
+}
+
+.stage-gpu-saver-footer small {
+  font-size: 0.72rem;
+  color: #71717a;
+  text-align: left;
+}
+
+.btn-gpu-saver-resume,
+.btn-gpu-saver-toggle {
+  background: var(--secondary);
+  color: #f4f4f5;
+  border: 1px solid var(--border);
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-gpu-saver-resume:hover,
+.btn-gpu-saver-toggle:hover {
+  background: var(--accent);
+  border-color: #3f3f46;
 }
 
 /* Screen detector & selector */
@@ -1167,7 +1293,7 @@ input:focus, select:focus {
   font-size: 0.8125rem;
   font-weight: 500;
   cursor: pointer;
-  max-width: 240px;
+  max-width: 285px;
 }
 
 .btn-scan-screens {
