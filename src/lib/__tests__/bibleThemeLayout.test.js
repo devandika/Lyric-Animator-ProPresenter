@@ -5,7 +5,8 @@ import {
   doesThemeHaveSlideMedia,
   doesThemeHaveSlideVideo,
   formatBibleVerseNumbers,
-  resolveLayoutTextSlots
+  resolveLayoutTextSlots,
+  resolveRetainedSecondaryText
 } from "../../components/ThemedLyricStage.jsx";
 import { computeProPresenterLineHeight } from "../../components/LiveLyricStage.jsx";
 
@@ -368,5 +369,12 @@ describe("Bible Theme 1:1 Layout & Superscript Verse Numbers", () => {
     };
     const keyMoved = buildTextBoxBackdropKey("tb-sec-backdrop", movedHeader, v3, 0);
     expect(keyMoved).not.toBe(key3);
+
+    // Consecutive boxed slides pass latest secondary text directly (never forcing "" mid-transition),
+    // so identical headers stay steady and changing headers crossfade directly like the primary text below.
+    expect(resolveRetainedSecondaryText(slots.secondarySlots, 0, true)).toBe("1 Tawarikh 17:27");
+    expect(resolveRetainedSecondaryText([{ text: "1 Tawarikh 17:28" }], 0, true)).toBe("1 Tawarikh 17:28");
+    expect(resolveRetainedSecondaryText([], 0, true)).toBe("");
+    expect(resolveRetainedSecondaryText(slots.secondarySlots, 0, false)).toBe("");
   });
 });

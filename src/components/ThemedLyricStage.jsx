@@ -646,6 +646,11 @@ export function TextBoxBackdrop({
   );
 }
 
+export function resolveRetainedSecondaryText(latestSecondarySlots, index, hasVisibleSlide) {
+  if (!hasVisibleSlide) return "";
+  return latestSecondarySlots?.[index]?.text || "";
+}
+
 export function buildTextBoxBackdropKey(prefix, element, visuals, fallbackSlot = 0) {
   if (!element) return `${prefix}:${fallbackSlot}`;
   const b = element.bounds || {};
@@ -1312,26 +1317,44 @@ export function ThemedLyricStage({
   displayedBoxTextRef.current = displayedBoxText;
 
   const isExitingRef = useRef(false);
-  const themeFlushResolverRef = useRef(null);
+  const themeFlushResolversRef = useRef([]);
+
+  const latestResolvedSlots = useMemo(
+    () => resolveLayoutTextSlots(themeInfo, trimmed),
+    [themeInfo, trimmed]
+  );
+  const latestPrimaryText = latestResolvedSlots.primaryText;
+  const latestSecondarySlots = latestResolvedSlots.secondarySlots;
+
+  const [prevPrimaryForExit, setPrevPrimaryForExit] = useState(latestPrimaryText);
 
   if (trimmed !== prevTrimmedForExit) {
     const prevWasAnimated = prevAnimEnabledForExit && prevTrimmedForExit !== "";
     const isCutMode = !shouldWaitForExit && isCutTransition(effectiveSlideTransition);
+    const primaryChanged = latestPrimaryText !== prevPrimaryForExit;
     setPrevTrimmedForExit(trimmed);
+    setPrevPrimaryForExit(latestPrimaryText);
     setPrevAnimEnabledForExit(shouldWaitForExit);
-    if (prevTrimmedForExit !== "" && (shouldWaitForExit || prevWasAnimated || !isCutMode)) {
+    if (
+      prevTrimmedForExit !== "" &&
+      primaryChanged &&
+      (shouldWaitForExit || prevWasAnimated || !isCutMode)
+    ) {
       // Hold outgoing slide's theme & bounds until LiveLyricStage snapshots outgoing geometry
       // (in Fade mode) or completes exit animation (in Animated mode), preventing unthemed->themed box jumps!
       isExitingRef.current = true;
       setIsTransitioningOut(true);
-    } else if (!shouldWaitForExit && targetHasContent) {
-      // Empty stage or instant Cut mode: sync immediately on frame 0
+    } else if ((!shouldWaitForExit || !primaryChanged) && targetHasContent) {
+      // Empty stage, instant Cut mode, or secondary-only text change: sync immediately on frame 0
       isExitingRef.current = false;
       setIsTransitioningOut(false);
       setDisplayedThemeInfo(themeInfo);
       setDisplayedBoxText(trimmed);
     }
   } else {
+    if (latestPrimaryText !== prevPrimaryForExit) {
+      setPrevPrimaryForExit(latestPrimaryText);
+    }
     if (shouldWaitForExit !== prevAnimEnabledForExit) {
       setPrevAnimEnabledForExit(shouldWaitForExit);
     }
@@ -1341,10 +1364,10 @@ export function ThemedLyricStage({
   }
 
   useLayoutEffect(() => {
-    if (themeFlushResolverRef.current) {
-      const resolve = themeFlushResolverRef.current;
-      themeFlushResolverRef.current = null;
-      resolve();
+    if (themeFlushResolversRef.current.length > 0 && !isExitingRef.current) {
+      const resolvers = themeFlushResolversRef.current;
+      themeFlushResolversRef.current = [];
+      resolvers.forEach((resolve) => resolve());
     }
   }, [displayedThemeInfo, displayedBoxText, isTransitioningOut]);
 
@@ -1402,6 +1425,11 @@ export function ThemedLyricStage({
       displayedBoxTextRef.current !== targetBoxText;
 
     if (!themeChanged && !boxTextChanged) {
+      if (themeFlushResolversRef.current.length > 0) {
+        const resolvers = themeFlushResolversRef.current;
+        themeFlushResolversRef.current = [];
+        resolvers.forEach((resolve) => resolve());
+      }
       return Promise.resolve();
     }
 
@@ -1430,13 +1458,34 @@ export function ThemedLyricStage({
         if (settled) return;
         settled = true;
         if (fallbackTimer) clearTimeout(fallbackTimer);
-        themeFlushResolverRef.current = null;
+        themeFlushResolversRef.current = themeFlushResolversRef.current.filter((fn) => fn !== done);
         resolve();
       };
-      themeFlushResolverRef.current = done;
+      themeFlushResolversRef.current.push(done);
       fallbackTimer = setTimeout(done, 32);
       setDisplayedThemeInfo(nextTheme);
       setDisplayedBoxText(targetBoxText);
+    });
+  }, []);
+
+  // Secondary text boxes wait for primary's theme commit without mutating primary's exit lifecycle,
+  // so they perform a single direct crossfade (identical to primary text) instead of fading out to blank then fading back in.
+  const waitForThemeCommit = useCallback(() => {
+    if (!isExitingRef.current && !hasPendingThemeChangeRef.current?.()) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      let fallbackTimer = null;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        if (fallbackTimer) clearTimeout(fallbackTimer);
+        themeFlushResolversRef.current = themeFlushResolversRef.current.filter((fn) => fn !== done);
+        resolve();
+      };
+      themeFlushResolversRef.current.push(done);
+      fallbackTimer = setTimeout(done, 48);
     });
   }, []);
 
@@ -1471,12 +1520,6 @@ export function ThemedLyricStage({
   const { primaryTextEl, matchedCuePrimary, secondarySlots, consumedThemeIds } = useMemo(
     () => resolveLayoutTextSlots(activeThemeForRender, activeBoxTextForRender),
     [activeThemeForRender, activeBoxTextForRender]
-  );
-
-  // Latest primary text drives LiveLyricStage's exit->enter lifecycle cleanly
-  const latestPrimaryText = useMemo(
-    () => resolveLayoutTextSlots(themeInfo, trimmed).primaryText,
-    [themeInfo, trimmed]
   );
 
   // Decorative/background layers (non-text elements, plus any unconsumed empty text box that draws a box)
@@ -1532,29 +1575,45 @@ export function ThemedLyricStage({
   // Retain slot count up to max seen so disappearing secondary text boxes fade out smoothly
   const [secondarySlotCap, setSecondarySlotCap] = useState(0);
   const lastSecondarySlotsRef = useRef([]);
-  if (secondaryVisuals.length > secondarySlotCap) {
-    setSecondarySlotCap(secondaryVisuals.length);
+  const neededSecondaryCap = Math.max(secondaryVisuals.length, latestSecondarySlots.length);
+  if (neededSecondaryCap > secondarySlotCap) {
+    setSecondarySlotCap(neededSecondaryCap);
   }
   for (let i = 0; i < secondaryVisuals.length; i++) {
     lastSecondarySlotsRef.current[i] = secondaryVisuals[i];
   }
 
-  const secondaryTextActive = hasVisibleSlide && !isTransitioningOut;
+  const isLatestLookOverride = themeInfo?.source === "look-theme";
   const retainedSecondarySlots = [];
   for (let i = 0; i < secondarySlotCap; i++) {
     const activeSlot = secondaryVisuals[i];
     const fallbackSlot = lastSecondarySlotsRef.current[i];
-    const slot = activeSlot || fallbackSlot;
+    const latestSlot = latestSecondarySlots[i];
+    const slot =
+      activeSlot ||
+      fallbackSlot ||
+      (latestSlot
+        ? {
+            ...latestSlot,
+            visuals: buildTextBoxVisuals(
+              latestSlot.element,
+              canvasWidth,
+              canvasHeight,
+              latestSlot.cueBox || latestSlot.element,
+              { inheritCueVisuals: !isLatestLookOverride }
+            )
+          }
+        : null);
     if (!slot) continue;
     retainedSecondarySlots.push({
       slot,
-      active: Boolean(activeSlot) && secondaryTextActive
+      targetText: resolveRetainedSecondaryText(latestSecondarySlots, i, hasVisibleSlide)
     });
   }
 
   // Merge active TextBoxBackdrops into SlideBackdropStack so boxes fade smoothly
   // when transitioning between unthemed slides (no box) and themed slides (with box),
-  // while keeping identical boxes solid across consecutive Liturgi slides.
+  // while keeping identical boxes solid across consecutive Liturgi slides without blinking.
   const combinedBackdropElements = useMemo(() => {
     const list = [...backdropElements];
     if (primaryVisuals?.hasBackdrop && primaryTextEl) {
@@ -1568,7 +1627,7 @@ export function ThemedLyricStage({
       });
     }
     secondaryVisuals.forEach((slot, idx) => {
-      if (slot?.visuals?.hasBackdrop && slot.element && secondaryTextActive) {
+      if (slot?.visuals?.hasBackdrop && slot.element) {
         list.push({
           ...slot.element,
           id: buildTextBoxBackdropKey("tb-sec-backdrop", slot.element, slot.visuals, idx),
@@ -1580,13 +1639,7 @@ export function ThemedLyricStage({
       }
     });
     return list;
-  }, [
-    backdropElements,
-    primaryVisuals,
-    primaryTextEl,
-    secondaryVisuals,
-    secondaryTextActive
-  ]);
+  }, [backdropElements, primaryVisuals, primaryTextEl, secondaryVisuals]);
 
   return (
     <div ref={wrapperRef} className="themed-stage-wrapper">
@@ -1629,10 +1682,10 @@ export function ThemedLyricStage({
         />
 
         {/* 3. Secondary Slide Text Boxes (e.g. "Pendeta", "Liturgos", "Umat", "Ayat") */}
-        {retainedSecondarySlots.map(({ slot, active }, idx) => (
+        {retainedSecondarySlots.map(({ slot, targetText }, idx) => (
           <LyricStageSlot
             key={`secondary-lyric-stage-${idx}`}
-            text={active ? slot.text : ""}
+            text={targetText}
             textStyle={slot.visuals.textStyle}
             textShadowCss={slot.visuals.textShadowCss}
             stageBounds={slot.visuals.stageBounds}
@@ -1646,6 +1699,7 @@ export function ThemedLyricStage({
             textEffectIntensity={textEffectIntensity}
             textEffectSpeed={textEffectSpeed}
             slideTransition={effectiveSlideTransition}
+            onBeforeEnter={waitForThemeCommit}
           />
         ))}
 
