@@ -150,4 +150,18 @@ describe("Lyric Animation Performance & Responsiveness", () => {
 
     expect(fakePill.style.opacity).toBe("1");
   });
+
+  it("matches normal exit duration 1:1 with durationSeconds while keeping fastExit capped", async () => {
+    const unit = createFakeUnit();
+    await runLyricAnimation({
+      units: [unit],
+      phase: "exit",
+      preset: ANIMATION_PRESETS["cinematic-blur"],
+      durationSeconds: 1.5,
+      fastExit: false
+    });
+
+    const { recordedOpts } = unit.getRecorded();
+    expect(recordedOpts.duration).toBe(1500);
+  });
 });

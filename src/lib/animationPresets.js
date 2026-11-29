@@ -1732,14 +1732,7 @@ export async function runLyricAnimation({
 
   const spec = phase === "enter" ? preset.enter : preset.exit;
   const clampedSec = Math.max(0.5, Math.min(5.0, Number(durationSeconds) || 1.0));
-  const exitRatio =
-    preset.enter.durationMs > 0 ? preset.exit.durationMs / preset.enter.durationMs : 0.55;
-  const rawExitSec = Math.max(0.22, clampedSec * exitRatio);
-  const effectiveExitSec = fastExit
-    ? Math.min(0.22, rawExitSec)
-    : preserveFullExit
-    ? rawExitSec
-    : Math.min(0.52, rawExitSec);
+  const effectiveExitSec = fastExit ? Math.min(0.22, clampedSec) : clampedSec;
   const totalSec = phase === "enter" ? clampedSec : effectiveExitSec;
 
   const from = spec.from || {};
