@@ -28,11 +28,11 @@ export const ANIMATION_PRESETS = {
       to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
-      durationMs: 400,
+      durationMs: 420,
       staggerMs: 8,
-      easing: [0.7, 0, 0.84, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: -20, scale: 0.98, blur: 12 }
+      to: { opacity: 1, x: 0, y: -28, scale: 0.98, blur: 12 }
     }
   },
   "smooth-fade-slide": {
@@ -45,15 +45,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 600,
       staggerMs: 24,
       easing: [0.25, 1, 0.5, 1],
-      from: { opacity: 1, x: 0, y: "115%", scale: 1, blur: 0 },
+      from: { opacity: 1, x: 0, y: "120%", scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
     },
     exit: {
-      durationMs: 350,
+      durationMs: 380,
       staggerMs: 12,
-      easing: [0.5, 0, 0.75, 0],
+      easing: [0.42, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "-115%", scale: 1, blur: 0 }
+      to: { opacity: 1, x: 0, y: "-122%", scale: 1, blur: 0 }
     }
   },
   "dynamic-pop": {
@@ -69,11 +69,11 @@ export const ANIMATION_PRESETS = {
       to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
-      durationMs: 350,
+      durationMs: 360,
       staggerMs: 12,
       easing: [0.36, 0, 0.66, -0.56],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: -15, scale: 0, blur: 4 }
+      to: { opacity: 1, x: 0, y: -22, scale: 0, blur: 4 }
     }
   },
   "cinematic-fade": {
@@ -92,9 +92,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 500,
       staggerMs: 10,
-      easing: [0.65, 0, 0.35, 1],
+      easing: [0.42, 0, 0.85, 0.2],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 0, x: 0, y: -8, scale: 1.02, blur: 15 }
+      to: { opacity: 0, x: 0, y: -14, scale: 1.02, blur: 15 }
     }
   },
 
@@ -114,9 +114,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 600,
       staggerMs: 15,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: -16, scale: 1, blur: 12 }
+      to: { opacity: 1, x: 0, y: -24, scale: 1, blur: 12 }
     }
   },
   "per-character-rise": {
@@ -129,15 +129,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 700,
       staggerMs: 24,
       easing: [0.2, 0.8, 0.2, 1],
-      from: { opacity: 1, x: 0, y: "115%", scale: 1, blur: 0 },
+      from: { opacity: 1, x: 0, y: "120%", scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 420,
       staggerMs: 14,
-      easing: [0.7, 0, 0.84, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "-115%", scale: 1, blur: 0 }
+      to: { opacity: 1, x: 0, y: "-122%", scale: 1, blur: 0 }
     }
   },
   "bottom-up-letters": {
@@ -150,15 +150,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 400,
       staggerMs: 88,
       easing: [0.18, 1, 0.32, 1],
-      from: { opacity: 1, x: 0, y: "118%", scale: 1, blur: 0 },
+      from: { opacity: 1, x: 0, y: "122%", scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
     },
     exit: {
-      durationMs: 280,
+      durationMs: 300,
       staggerMs: 28,
-      easing: [0.7, 0, 0.84, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "-118%", scale: 1, blur: 0 }
+      to: { opacity: 1, x: 0, y: "-124%", scale: 1, blur: 0 }
     }
   },
   "top-down-letters": {
@@ -171,15 +171,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 400,
       staggerMs: 88,
       easing: [0.18, 1, 0.32, 1],
-      from: { opacity: 1, x: 0, y: "-118%", scale: 1, blur: 0 },
+      from: { opacity: 1, x: 0, y: "-122%", scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
     },
     exit: {
-      durationMs: 280,
+      durationMs: 300,
       staggerMs: 28,
-      easing: [0.7, 0, 0.84, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "118%", scale: 1, blur: 0 }
+      to: { opacity: 1, x: 0, y: "124%", scale: 1, blur: 0 }
     }
   },
   "stagger-from-center": {
@@ -198,9 +198,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 420,
       staggerMs: 16,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: -8, scale: 0, blur: 3 }
+      to: { opacity: 1, x: 0, y: -14, scale: 0, blur: 3 }
     }
   },
   "stagger-from-edges": {
@@ -219,9 +219,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 420,
       staggerMs: 16,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: -8, scale: 0, blur: 3 }
+      to: { opacity: 1, x: 0, y: -14, scale: 0, blur: 3 }
     }
   },
   "typewriter": {
@@ -264,9 +264,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 500,
       staggerMs: 40,
-      easing: [0.7, 0, 0.84, 0],
+      easing: [0.42, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 0, x: 0, y: -6, scale: 1, blur: 0 }
+      to: { opacity: 0, x: 0, y: -12, scale: 1, blur: 0 }
     }
   },
   "spring-scale-in": {
@@ -282,9 +282,9 @@ export const ANIMATION_PRESETS = {
       to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
-      durationMs: 200,
+      durationMs: 220,
       staggerMs: 80,
-      easing: [0.7, 0, 0.84, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: 0, scale: 0, blur: 0 }
     }
@@ -299,15 +299,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 560,
       staggerMs: 28,
       easing: [0.22, 1, 0.36, 1],
-      from: { opacity: 1, x: 0, y: "115%", scale: 1, blur: 6 },
+      from: { opacity: 1, x: 0, y: "120%", scale: 1, blur: 6 },
       to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 480,
       staggerMs: 24,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "-115%", scale: 1, blur: 8 }
+      to: { opacity: 1, x: 0, y: "-122%", scale: 1, blur: 8 }
     }
   },
   "depth-parallax-words": {
@@ -325,9 +325,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 500,
       staggerMs: 45,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: -10, scale: 0, blur: 2 }
+      to: { opacity: 1, x: 0, y: -16, scale: 0, blur: 2 }
     }
   },
   "shared-axis-y": {
@@ -365,11 +365,11 @@ export const ANIMATION_PRESETS = {
       to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
-      durationMs: 280,
+      durationMs: 300,
       staggerMs: 16,
-      easing: [0.4, 0, 0.2, 1],
+      easing: [0.42, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: -36, y: -8, scale: 1, blur: 2.5 }
+      to: { opacity: 1, x: -44, y: -10, scale: 0.992, blur: 2.5 }
     }
   },
   "short-slide-right": {
@@ -388,9 +388,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 320,
       staggerMs: 0,
-      easing: [0.4, 0, 0.2, 1],
+      easing: [0.42, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: 32, y: 0, scale: 1, blur: 1 }
+      to: { opacity: 1, x: 40, y: 0, scale: 1, blur: 1 }
     }
   },
   "short-slide-down": {
@@ -403,15 +403,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 520,
       staggerMs: 45,
       easing: [0.2, 0.8, 0.2, 1],
-      from: { opacity: 1, x: 0, y: "-115%", scale: 0.992, blur: 2.4 },
+      from: { opacity: 1, x: 0, y: "-120%", scale: 0.992, blur: 2.4 },
       to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 320,
       staggerMs: 15,
-      easing: [0.4, 0, 0.2, 1],
+      easing: [0.42, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "115%", scale: 1, blur: 1.2 }
+      to: { opacity: 1, x: 0, y: "122%", scale: 1, blur: 1.2 }
     }
   },
 
@@ -426,15 +426,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 760,
       staggerMs: 90,
       easing: [0.22, 1, 0.36, 1],
-      from: { opacity: 1, x: 0, y: "115%", scale: 1, blur: 4 },
+      from: { opacity: 1, x: 0, y: "120%", scale: 1, blur: 4 },
       to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 520,
       staggerMs: 70,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "-115%", scale: 1, blur: 4 }
+      to: { opacity: 1, x: 0, y: "-122%", scale: 1, blur: 4 }
     }
   },
   "line-by-line-slide": {
@@ -447,15 +447,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 900,
       staggerMs: 120,
       easing: [0.22, 1, 0.36, 1],
-      from: { opacity: 1, x: "-105%", y: 0, scale: 1, blur: 0 },
+      from: { opacity: 1, x: "-108%", y: 0, scale: 1, blur: 0 },
       to: { opacity: 1, x: "0%", y: 0, scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 600,
       staggerMs: 80,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: "0%", y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: "105%", y: 0, scale: 1, blur: 0 }
+      to: { opacity: 1, x: "108%", y: 0, scale: 1, blur: 0 }
     }
   },
 
@@ -475,9 +475,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 520,
       staggerMs: 0,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: -10, scale: 0.94, blur: 14 }
+      to: { opacity: 1, x: 0, y: -16, scale: 0.94, blur: 14 }
     }
   },
   "shimmer-sweep": {
@@ -495,9 +495,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 650,
       staggerMs: 0,
-      easing: [0.7, 0, 0.84, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0, clipPath: "inset(-12% -12% -12% -12%)" },
-      to: { opacity: 1, x: 24, y: 0, scale: 1, blur: 6, clipPath: "inset(-12% -12% -12% 100%)" }
+      to: { opacity: 1, x: 30, y: 0, scale: 1, blur: 6, clipPath: "inset(-12% -12% -12% 100%)" }
     }
   },
   "micro-scale-fade": {
@@ -515,7 +515,7 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 400,
       staggerMs: 0,
-      easing: [0.7, 0, 0.84, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: 0, scale: 0, blur: 0 }
     }
@@ -530,15 +530,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 520,
       staggerMs: 0,
       easing: [0.22, 1, 0.36, 1],
-      from: { opacity: 1, x: 0, y: "-110%", scale: 1.12, blur: 0 },
+      from: { opacity: 1, x: 0, y: "-118%", scale: 1.12, blur: 0 },
       to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 380,
       staggerMs: 0,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "110%", scale: 0.92, blur: 0 }
+      to: { opacity: 1, x: 0, y: "118%", scale: 0.92, blur: 0 }
     }
   },
   "fade-through": {
@@ -559,7 +559,7 @@ export const ANIMATION_PRESETS = {
       staggerMs: 0,
       easing: [0.4, 0, 1, 1],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 0, x: 0, y: -4, scale: 1, blur: 0 }
+      to: { opacity: 0, x: 0, y: -8, scale: 1, blur: 0 }
     }
   },
   "shared-axis-x": {
@@ -572,7 +572,7 @@ export const ANIMATION_PRESETS = {
       durationMs: 500,
       staggerMs: 0,
       easing: [0.2, 0, 0, 1],
-      from: { opacity: 1, x: "105%", y: 0, scale: 0.98, blur: 0 },
+      from: { opacity: 1, x: "108%", y: 0, scale: 0.98, blur: 0 },
       to: { opacity: 1, x: "0%", y: 0, scale: 1, blur: 0 }
     },
     exit: {
@@ -580,7 +580,7 @@ export const ANIMATION_PRESETS = {
       staggerMs: 0,
       easing: [0.4, 0, 1, 1],
       from: { opacity: 1, x: "0%", y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: "-105%", y: 0, scale: 0.98, blur: 0 }
+      to: { opacity: 1, x: "-108%", y: 0, scale: 0.98, blur: 0 }
     }
   },
   "shared-axis-z": {
@@ -622,7 +622,7 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 460,
       staggerMs: 10,
-      easing: [0.7, 0, 0.84, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scaleX: 1, scaleY: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: 0, scaleX: 0, scaleY: 0.94, blur: 2 }
     }
@@ -663,7 +663,7 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 420,
       staggerMs: 60,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, rotateY: 0, blur: 0 },
       to: { opacity: 1, x: 0, y: 0, scale: 0.92, rotateY: -90, blur: 0 }
     }
@@ -684,7 +684,7 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 480,
       staggerMs: 0,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: 0, scale: 0.94, blur: 0 }
     }
@@ -699,15 +699,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 740,
       staggerMs: 24,
       easing: [0.22, 1, 0.36, 1],
-      from: { opacity: 1, x: 0, y: "118%", scale: 1, blur: 0 },
+      from: { opacity: 1, x: 0, y: "122%", scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 440,
       staggerMs: 14,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "-118%", scale: 1, blur: 0 }
+      to: { opacity: 1, x: 0, y: "-124%", scale: 1, blur: 0 }
     }
   },
   "enchanted-elastic": {
@@ -726,9 +726,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 420,
       staggerMs: 12,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scaleX: 1, scaleY: 1, blur: 0 },
-      to: { opacity: 1, x: -22, y: 0, scaleX: 0, scaleY: 1.32, blur: 0 }
+      to: { opacity: 1, x: -26, y: 0, scaleX: 0, scaleY: 1.32, blur: 0 }
     }
   },
   "enchanted-expand": {
@@ -747,7 +747,7 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 460,
       staggerMs: 12,
-      easing: [0.7, 0, 0.84, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scaleX: 1, scaleY: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: 0, scaleX: 0, scaleY: 0.9, blur: 2 }
     }
@@ -790,9 +790,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 460,
       staggerMs: 70,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: -10, scale: 0.98, blur: 0 }
+      to: { opacity: 1, x: 0, y: -14, scale: 0.98, blur: 0 }
     }
   },
   "enchanted-hangman": {
@@ -811,9 +811,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 420,
       staggerMs: 12,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: -6, scale: 0.82, blur: 0 }
+      to: { opacity: 1, x: 0, y: -10, scale: 0.82, blur: 0 }
     }
   },
   "enchanted-interlock": {
@@ -827,15 +827,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 740,
       staggerMs: 16,
       easing: [0.22, 1, 0.36, 1],
-      from: { opacity: 1, x: 0, y: "118%", scale: 1, blur: 0 },
+      from: { opacity: 1, x: 0, y: "122%", scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 420,
       staggerMs: 10,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "118%", scale: 1, blur: 0 }
+      to: { opacity: 1, x: 0, y: "124%", scale: 1, blur: 0 }
     }
   },
   "enchanted-outline": {
@@ -854,7 +854,7 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 460,
       staggerMs: 60,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, rotateY: 0, blur: 0 },
       to: { opacity: 1, x: 0, y: 0, scale: 0.96, rotateY: -90, blur: 0 }
     }
@@ -869,15 +869,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 760,
       staggerMs: 22,
       easing: [0.22, 1, 0.36, 1],
-      from: { opacity: 1, x: 0, y: "120%", scale: 1, rotate: 28, origin: "bottom left", blur: 0 },
+      from: { opacity: 1, x: 0, y: "122%", scale: 1, rotate: 28, origin: "bottom left", blur: 0 },
       to: { opacity: 1, x: 0, y: "0%", scale: 1, rotate: 0, origin: "bottom left", blur: 0 }
     },
     exit: {
       durationMs: 420,
       staggerMs: 14,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: "0%", scale: 1, rotate: 0, origin: "bottom left", blur: 0 },
-      to: { opacity: 1, x: 0, y: "120%", scale: 1, rotate: -22, origin: "bottom left", blur: 0 }
+      to: { opacity: 1, x: 0, y: "124%", scale: 1, rotate: -22, origin: "bottom left", blur: 0 }
     }
   },
   "enchanted-radiate": {
@@ -896,7 +896,7 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 440,
       staggerMs: 14,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: 0, scale: 0, blur: 6 }
     }
@@ -917,9 +917,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 440,
       staggerMs: 60,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: -12, scale: 0.94, blur: 0 }
+      to: { opacity: 1, x: 0, y: -16, scale: 0.94, blur: 0 }
     }
   },
   "enchanted-rolling": {
@@ -934,15 +934,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 860,
       staggerMs: 24,
       easing: [0.16, 1, 0.3, 1],
-      from: { opacity: 1, x: 0, y: "118%", scale: 1, blur: 0 },
+      from: { opacity: 1, x: 0, y: "122%", scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 460,
       staggerMs: 14,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "118%", scale: 1, blur: 0 }
+      to: { opacity: 1, x: 0, y: "124%", scale: 1, blur: 0 }
     }
   },
   "enchanted-shuffle": {
@@ -962,9 +962,9 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 420,
       staggerMs: 12,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: 32, y: 20, scale: 0, blur: 0 }
+      to: { opacity: 1, x: 36, y: 24, scale: 0, blur: 0 }
     }
   },
   "enchanted-sliced": {
@@ -977,15 +977,15 @@ export const ANIMATION_PRESETS = {
       durationMs: 780,
       staggerMs: 90,
       easing: [0.16, 1, 0.3, 1],
-      from: { opacity: 1, x: "105%", y: 0, scale: 1, blur: 0 },
+      from: { opacity: 1, x: "108%", y: 0, scale: 1, blur: 0 },
       to: { opacity: 1, x: "0%", y: 0, scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 440,
       staggerMs: 60,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: "0%", y: 0, scale: 1, blur: 0 },
-      to: { opacity: 1, x: "105%", y: 0, scale: 1, blur: 0 }
+      to: { opacity: 1, x: "108%", y: 0, scale: 1, blur: 0 }
     }
   },
   "enchanted-springy": {
@@ -1024,7 +1024,7 @@ export const ANIMATION_PRESETS = {
     exit: {
       durationMs: 460,
       staggerMs: 70,
-      easing: [0.64, 0, 0.78, 0],
+      easing: [0.45, 0, 0.88, 0.18],
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     }
@@ -1151,8 +1151,30 @@ function appendFxLineContent(parentEl, line, effectTarget, fxUnits, lineIdx, wor
 function getMaskClipCss(maskMode) {
   if (!maskMode) return "";
   return maskMode === "horizontal"
-    ? "inset(-16% 0% -16% 0%)"
-    : "inset(0% -12% 0% -12%)";
+    ? "inset(-18% -2% -18% -2%)"
+    : "inset(-2% -14% -2% -14%)";
+}
+
+function getMaskFeatherGradient(maskMode) {
+  if (!maskMode) return "";
+  return maskMode === "horizontal"
+    ? "linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%)"
+    : "linear-gradient(to bottom, transparent 0%, #000 8%, #000 92%, transparent 100%)";
+}
+
+function applyMaskClipStyle(el, maskMode) {
+  if (!el || !maskMode) return;
+  el.style.clipPath = getMaskClipCss(maskMode);
+  const feather = getMaskFeatherGradient(maskMode);
+  el.style.webkitMaskImage = feather;
+  el.style.maskImage = feather;
+}
+
+function clearMaskClipStyle(el) {
+  if (!el) return;
+  el.style.clipPath = "";
+  el.style.webkitMaskImage = "";
+  el.style.maskImage = "";
 }
 
 function appendLineRows(
@@ -1189,7 +1211,7 @@ function appendLineRows(
       wordCounter = appendFxLineContent(lineUnit, line, effectTarget, fxUnits, lineIdx, wordCounter);
       if (maskAttr) {
         lineRow.dataset.maskClip = maskAttr;
-        lineRow.style.clipPath = getMaskClipCss(maskAttr);
+        applyMaskClipStyle(lineRow, maskAttr);
       }
       pill.appendChild(lineUnit);
       units.push(pill);
@@ -1198,7 +1220,7 @@ function appendLineRows(
 
     if (maskAttr && (target === "per-word" || target === "per-character")) {
       lineRow.dataset.maskClip = maskAttr;
-      lineRow.style.clipPath = getMaskClipCss(maskAttr);
+      applyMaskClipStyle(lineRow, maskAttr);
     }
 
     if (target === "whole") {
@@ -1295,7 +1317,7 @@ export function buildLyricDOM(text, target = "per-word", customClassName = "", o
     if (maskClip) {
       const maskAttr = maskClip === "horizontal" ? "horizontal" : "vertical";
       container.dataset.maskClip = maskAttr;
-      container.style.clipPath = getMaskClipCss(maskAttr);
+      applyMaskClipStyle(container, maskAttr);
     }
     const wholeUnit = document.createElement("div");
     wholeUnit.className = "lyric-whole-unit";
@@ -1406,10 +1428,16 @@ function formatTransform(frame, peer = {}) {
   return parts.join(" ");
 }
 
-function buildPillFadeAnims(container, units, phase, totalSec, allowOpacityFade = false) {
-  if (!allowOpacityFade) return [];
+// Subtle lead/tail micro-fade stops: reaches 88% opacity quickly on enter and
+// stays solid (82%) during initial exit lift-off before dissolving smoothly to 0,
+// preventing abrupt pop-in or end-of-travel "kepentok baru hilang" cutoffs.
+const MICRO_FADE_ENTER_OPACITY = [0, 0.88, 1];
+const MICRO_FADE_EXIT_OPACITY = [1, 0.82, 0];
+
+function buildPillFadeAnims(container, units, phase, totalSec, allowOpacityFade = false, isStepped = false) {
+  if (isStepped) return [];
   const pills = container
-    ? Array.from(container.querySelectorAll(".lyric-line-pill"))
+    ? Array.from(container.querySelectorAll(".lyric-line-pill.has-line-bg"))
     : [];
   const pillAnims = [];
   const pillsToAnimate = pills.filter(
@@ -1417,15 +1445,20 @@ function buildPillFadeAnims(container, units, phase, totalSec, allowOpacityFade 
   );
   if (pillsToAnimate.length === 0) return pillAnims;
 
+  const enterFrames = allowOpacityFade ? [0, 1] : [0, 0.92, 1];
+  const exitFrames = allowOpacityFade ? [1, 0] : [1, 0.88, 0];
+
   if (phase === "enter") {
-    const pillFadeDuration = Math.min(totalSec * 0.75, 0.45);
+    const pillFadeDuration = allowOpacityFade
+      ? Math.min(totalSec * 0.75, 0.45)
+      : Math.min(totalSec * 0.45, 0.28);
     pillsToAnimate.forEach((pill) => {
       pill.style.opacity = "0";
       pillAnims.push(
         animate(
           pill,
-          { opacity: [0, 1] },
-          { duration: Math.max(0.18, pillFadeDuration), ease: "cubic-bezier(0.25, 0.1, 0.25, 1)" }
+          { opacity: enterFrames },
+          { duration: Math.max(0.16, pillFadeDuration), ease: "cubic-bezier(0.25, 0.1, 0.25, 1)" }
         )
       );
     });
@@ -1434,8 +1467,8 @@ function buildPillFadeAnims(container, units, phase, totalSec, allowOpacityFade 
       pillAnims.push(
         animate(
           pill,
-          { opacity: [1, 0] },
-          { duration: totalSec, ease: "cubic-bezier(0.25, 0.1, 0.25, 1)" }
+          { opacity: exitFrames },
+          { duration: totalSec, ease: "cubic-bezier(0.42, 0, 0.88, 0.18)" }
         )
       );
     });
@@ -1444,8 +1477,9 @@ function buildPillFadeAnims(container, units, phase, totalSec, allowOpacityFade 
 }
 
 function buildHasBgLinePillAnims(units, phase, duration, stagger, allowOpacityFade = false) {
-  if (!allowOpacityFade) return [];
   const anims = [];
+  const enterFrames = allowOpacityFade ? [0, 1] : [0, 0.92, 1];
+  const exitFrames = allowOpacityFade ? [1, 0] : [1, 0.88, 0];
   units.forEach((pill, index) => {
     if (!pill.classList?.contains("has-line-bg")) return;
     const delay = index * stagger;
@@ -1454,16 +1488,16 @@ function buildHasBgLinePillAnims(units, phase, duration, stagger, allowOpacityFa
       anims.push(
         animate(
           pill,
-          { opacity: [0, 1] },
-          { duration: Math.max(0.18, duration * 0.6), delay, ease: "cubic-bezier(0.25, 0.1, 0.25, 1)" }
+          { opacity: enterFrames },
+          { duration: Math.max(0.16, duration * 0.55), delay, ease: "cubic-bezier(0.25, 0.1, 0.25, 1)" }
         )
       );
     } else {
       anims.push(
         animate(
           pill,
-          { opacity: [1, 0] },
-          { duration, delay, ease: "cubic-bezier(0.25, 0.1, 0.25, 1)" }
+          { opacity: exitFrames },
+          { duration, delay, ease: "cubic-bezier(0.42, 0, 0.88, 0.18)" }
         )
       );
     }
@@ -1515,15 +1549,6 @@ function scheduleInstantOpacitySnap(unit, phase, delaySec, durationSec) {
     })
     .catch(() => {});
   return snap;
-}
-
-function isGeometricallyHidden(frame) {
-  if (!frame) return false;
-  if (frame.scale === 0 || frame.scaleX === 0 || frame.scaleY === 0) return true;
-  if (Math.abs(Number(frame.rotateY) || 0) >= 88) return true;
-  if (Math.abs(Number(frame.rotateX) || 0) >= 88) return true;
-  if (typeof frame.clipPath === "string" && frame.clipPath.includes("100%")) return true;
-  return false;
 }
 
 function formatSignedOffset(rawVal, sign, fallbackPx = 52) {
@@ -1714,7 +1739,7 @@ export async function runLyricAnimation({
 
   if (preset.maskClip && maskTargets.length > 0) {
     maskTargets.forEach((el) => {
-      el.style.clipPath = getMaskClipCss(el.dataset.maskClip);
+      applyMaskClipStyle(el, el.dataset.maskClip);
     });
   }
 
@@ -1745,10 +1770,23 @@ export async function runLyricAnimation({
           fallbackEase: ease
         });
 
-        const wordDur = Math.max(0.12, totalSec * 0.45);
+        const wordDur = Math.max(0.14, totalSec * 0.42);
         const wordStagger = units.length > 1 ? (totalSec - wordDur) / (units.length - 1) : 0;
         const wordAnims = units
-          .map((u, i) => scheduleInstantOpacitySnap(u, "enter", i * wordStagger, wordDur))
+          .map((u, i) => {
+            u.style.opacity = "0";
+            u.style.willChange = "opacity";
+            return startWaapiTween(
+              u,
+              { opacity: MICRO_FADE_ENTER_OPACITY },
+              {
+                durationSec: Math.max(0.14, wordDur * 0.65),
+                delaySec: i * wordStagger,
+                easingCss: "cubic-bezier(0.22, 1, 0.36, 1)",
+                fallbackEase: ease
+              }
+            );
+          })
           .filter(Boolean);
 
         await waitAnimationsWithFallback([titleAnim, ...wordAnims], totalSec, abortSignal);
@@ -1756,16 +1794,25 @@ export async function runLyricAnimation({
           container.style.transform = isIdentityFrame(to) ? "" : formatTransform(to, from);
           container.style.filter = tBlur > 0 ? `blur(${tBlur}px)` : "";
           container.style.willChange = "";
-          try {
-            titleAnim?.cancel?.();
-          } catch (_) {}
+          units.forEach((u) => {
+            u.style.opacity = "1";
+            u.style.willChange = "";
+          });
+          for (const wa of [titleAnim, ...wordAnims]) {
+            try {
+              wa?.cancel?.();
+            } catch (_) {}
+          }
         }
         return;
       }
 
-      // Exit phase: crisp horizontal clip slide out without opacity fade
-      container.style.willChange = hasBlur ? "transform, clip-path, filter" : "transform, clip-path";
+      // Exit phase: horizontal clip slide out paired with subtle tail micro-fade
+      container.style.willChange = hasBlur
+        ? "transform, opacity, clip-path, filter"
+        : "transform, opacity, clip-path";
       const exitKf = {
+        opacity: MICRO_FADE_EXIT_OPACITY,
         clipPath: ["inset(-15% -12% -15% -12%)", "inset(-15% -12% -15% 100%)"],
         transform: [formatTransform(from, to), formatTransform(to, from)]
       };
@@ -1803,6 +1850,7 @@ export async function runLyricAnimation({
       const hasBlur = fBlur > 0 || tBlur > 0;
       const fromB = `blur(${fBlur}px)`;
       const toB = `blur(${tBlur}px)`;
+      const microOpacity = phase === "enter" ? MICRO_FADE_ENTER_OPACITY : MICRO_FADE_EXIT_OPACITY;
 
       const { fontSize, letterSpacing: baseLs } = getBaseMetricsPx(units[0]);
       const compressedLs = baseLs - fontSize * (isAccordion ? 0.24 : 0.18);
@@ -1810,12 +1858,13 @@ export async function runLyricAnimation({
       const endLs = phase === "enter" ? `${baseLs.toFixed(1)}px` : `${compressedLs.toFixed(1)}px`;
 
       const anims = units.map((unit, index) => {
-        unit.style.opacity = "1";
-        unit.style.willChange = hasBlur ? "transform, filter" : "transform";
+        unit.style.opacity = phase === "enter" ? "0" : "1";
+        unit.style.willChange = hasBlur ? "transform, opacity, filter" : "transform, opacity";
         unit.style.transform = fromT;
         unit.style.filter = fBlur > 0 ? fromB : "";
         const kf = {
           transform: [fromT, toT],
+          opacity: microOpacity,
           letterSpacing: [startLs, endLs]
         };
         if (hasBlur) {
@@ -1863,9 +1912,10 @@ export async function runLyricAnimation({
       const targetEl = units[0] || container;
       const fromT = formatTransform(from, to);
       const toT = formatTransform(to, from);
+      const microOpacity = phase === "enter" ? MICRO_FADE_ENTER_OPACITY : MICRO_FADE_EXIT_OPACITY;
       const scaleAnim = animate(
         targetEl,
-        { transform: [fromT, toT] },
+        { transform: [fromT, toT], opacity: microOpacity },
         { duration: totalSec, ease }
       );
 
@@ -1877,7 +1927,7 @@ export async function runLyricAnimation({
             ease,
             (p) => {
               const deg = Math.max(0, Math.min(360, p * 360));
-              const edge = Math.min(360, deg + 2.5);
+              const edge = Math.min(360, deg + 4.5);
               const grad =
                 phase === "enter"
                   ? `conic-gradient(from 0deg at 50% 50%, #000 0deg, #000 ${deg.toFixed(1)}deg, transparent ${edge.toFixed(1)}deg, transparent 360deg)`
@@ -1892,6 +1942,7 @@ export async function runLyricAnimation({
         if (phase === "enter") {
           container.style.webkitMaskImage = "";
           container.style.maskImage = "";
+          targetEl.style.opacity = "1";
         } else {
           container.style.opacity = "0";
         }
@@ -1904,7 +1955,7 @@ export async function runLyricAnimation({
       const duration = totalSec * (1 - staggerShare);
       const stagger = units.length > 1 ? (totalSec * staggerShare) / (units.length - 1) : 0;
       const ranks = computeStaggerRanks(units.length, "random");
-      const pillAnims = buildPillFadeAnims(container, units, phase, totalSec, allowOpacityFade);
+      const pillAnims = buildPillFadeAnims(container, units, phase, totalSec, allowOpacityFade, true);
 
       const animations = units.map((unit, index) => {
         unit.style.opacity = phase === "enter" ? "0" : "1";
@@ -1942,6 +1993,7 @@ export async function runLyricAnimation({
 
       const fromT = formatTransform(from, to);
       const toT = formatTransform(to, from);
+      const microOpacity = phase === "enter" ? MICRO_FADE_ENTER_OPACITY : MICRO_FADE_EXIT_OPACITY;
       const hosts = units.map((u) => {
         const host = u.querySelector(".lyric-fx-unit") || u;
         return { unit: u, host, orig: host.textContent || "" };
@@ -1951,13 +2003,12 @@ export async function runLyricAnimation({
       const anims = [];
       hosts.forEach(({ unit }, index) => {
         const delay = index * stagger;
+        unit.style.opacity = phase === "enter" ? "0" : "1";
         unit.style.transform = fromT;
-        const snap = scheduleInstantOpacitySnap(unit, phase, delay, duration);
-        if (snap) anims.push(snap);
         anims.push(
           animate(
             unit,
-            { transform: [fromT, toT] },
+            { transform: [fromT, toT], opacity: microOpacity },
             { duration, delay, ease }
           )
         );
@@ -2008,8 +2059,9 @@ export async function runLyricAnimation({
           scramblePromise
         ]);
       } finally {
-        hosts.forEach(({ host, orig }) => {
+        hosts.forEach(({ unit, host, orig }) => {
           host.textContent = orig;
+          if (phase === "enter") unit.style.opacity = "1";
         });
       }
       return;
@@ -2041,6 +2093,7 @@ export async function runLyricAnimation({
       const fromB = `blur(${fBlur}px)`;
       const toB = `blur(${tBlur}px)`;
       const easingCss = formatEasingCss(spec.easing);
+      const microOpacity = phase === "enter" ? MICRO_FADE_ENTER_OPACITY : MICRO_FADE_EXIT_OPACITY;
 
       const animations = units.map((unit, index) => {
         const sign = index % 2 === 0 ? -1 : 1;
@@ -2067,13 +2120,14 @@ export async function runLyricAnimation({
 
         const startT = formatTransform(startFrame, endFrame);
         const endT = formatTransform(endFrame, startFrame);
-        unit.style.opacity = "1";
-        unit.style.willChange = hasBlur ? "transform, filter" : "transform";
+        unit.style.opacity = phase === "enter" ? "0" : "1";
+        unit.style.willChange = hasBlur ? "transform, opacity, filter" : "transform, opacity";
         unit.style.transform = startT;
         unit.style.filter = fBlur > 0 ? fromB : "";
 
         const kf = {
-          transform: [startT, endT]
+          transform: [startT, endT],
+          opacity: microOpacity
         };
         if (hasBlur) {
           kf.filter = [fromB, toB];
@@ -2122,6 +2176,7 @@ export async function runLyricAnimation({
       const stagger = units.length > 1 ? (totalSec * staggerShare) / (units.length - 1) : 0;
       const fromT = formatTransform(from, to);
       const toT = formatTransform(to, from);
+      const microOpacity = phase === "enter" ? MICRO_FADE_ENTER_OPACITY : MICRO_FADE_EXIT_OPACITY;
       const tempNodes = [];
       const animations = buildHasBgLinePillAnims(units, phase, duration, stagger, allowOpacityFade);
 
@@ -2138,23 +2193,25 @@ export async function runLyricAnimation({
         const delay = index * stagger;
         lineUnit.style.position = "relative";
         lineUnit.style.zIndex = "1";
-        lineUnit.style.opacity = "1";
+        lineUnit.style.opacity = phase === "enter" ? "0" : "1";
         lineUnit.style.transform = fromT;
 
         animations.push(
           animate(
             lineUnit,
-            { transform: [fromT, toT] },
+            { transform: [fromT, toT], opacity: microOpacity },
             { duration, delay, ease }
           ),
           animate(
             box,
             phase === "enter"
               ? {
-                  transform: ["scaleX(0)", "scaleX(1.03)", "scaleX(0)"]
+                  transform: ["scaleX(0)", "scaleX(1.03)", "scaleX(0)"],
+                  opacity: [0, 0.9, 0]
                 }
               : {
-                  transform: ["scaleX(1)", "scaleX(0)"]
+                  transform: ["scaleX(1)", "scaleX(0)"],
+                  opacity: [0.9, 0]
                 },
             { duration: duration * 1.02, delay, ease }
           )
@@ -2169,6 +2226,7 @@ export async function runLyricAnimation({
           units.forEach((pill) => {
             const lineUnit = pill.querySelector(".lyric-anim-line") || pill;
             lineUnit.style.zIndex = "";
+            lineUnit.style.opacity = "1";
           });
         }
       }
@@ -2182,6 +2240,7 @@ export async function runLyricAnimation({
       const stagger = units.length > 1 ? (totalSec * staggerShare) / (units.length - 1) : 0;
       const fromT = formatTransform(from, to);
       const toT = formatTransform(to, from);
+      const microOpacity = phase === "enter" ? MICRO_FADE_ENTER_OPACITY : MICRO_FADE_EXIT_OPACITY;
       const tempNodes = [];
       const animations = buildHasBgLinePillAnims(units, phase, duration, stagger, allowOpacityFade);
 
@@ -2215,7 +2274,7 @@ export async function runLyricAnimation({
         const delay = index * stagger;
         const { fontSize, letterSpacing: baseLs } = getBaseMetricsPx(lineUnit);
         const wideLs = baseLs + fontSize * 0.14;
-        lineUnit.style.opacity = "1";
+        lineUnit.style.opacity = phase === "enter" ? "0" : "1";
         lineUnit.style.transform = fromT;
 
         animations.push(
@@ -2223,6 +2282,7 @@ export async function runLyricAnimation({
             lineUnit,
             {
               transform: [fromT, toT],
+              opacity: microOpacity,
               letterSpacing:
                 phase === "enter"
                   ? [`${wideLs.toFixed(1)}px`, `${baseLs.toFixed(1)}px`]
@@ -2233,8 +2293,8 @@ export async function runLyricAnimation({
           animate(
             rect,
             phase === "enter"
-              ? { strokeDashoffset: [100, 0, -100] }
-              : { strokeDashoffset: [0, 100] },
+              ? { strokeDashoffset: [100, 0, -100], opacity: [0, 1, 0] }
+              : { strokeDashoffset: [0, 100], opacity: [1, 0] },
             { duration: duration * 1.04, delay, ease }
           )
         );
@@ -2248,6 +2308,7 @@ export async function runLyricAnimation({
           units.forEach((pill) => {
             const lineUnit = pill.querySelector(".lyric-anim-line") || pill;
             lineUnit.style.letterSpacing = "";
+            lineUnit.style.opacity = "1";
           });
         }
       }
@@ -2261,6 +2322,7 @@ export async function runLyricAnimation({
       const stagger = units.length > 1 ? (totalSec * staggerShare) / (units.length - 1) : 0;
       const fromT = formatTransform(from, to);
       const toT = formatTransform(to, from);
+      const microOpacity = phase === "enter" ? MICRO_FADE_ENTER_OPACITY : MICRO_FADE_EXIT_OPACITY;
       const tempNodes = [];
       const animations = buildHasBgLinePillAnims(units, phase, duration, stagger, allowOpacityFade);
 
@@ -2279,7 +2341,7 @@ export async function runLyricAnimation({
 
         lineUnit.style.position = "relative";
         lineUnit.style.zIndex = "1";
-        lineUnit.style.opacity = "1";
+        lineUnit.style.opacity = phase === "enter" ? "0" : "1";
         lineUnit.style.clipPath =
           phase === "enter" ? "inset(100% -12% 0% -12%)" : "inset(-10% -12% -10% -12%)";
         lineUnit.style.transform = fromT;
@@ -2292,6 +2354,7 @@ export async function runLyricAnimation({
                 phase === "enter"
                   ? ["inset(100% -12% 0% -12%)", "inset(-10% -12% -10% -12%)"]
                   : ["inset(-10% -12% -10% -12%)", "inset(100% -12% 0% -12%)"],
+              opacity: microOpacity,
               transform: [fromT, toT]
             },
             { duration, delay, ease }
@@ -2308,6 +2371,7 @@ export async function runLyricAnimation({
             const lineUnit = pill.querySelector(".lyric-anim-line") || pill;
             lineUnit.style.clipPath = "";
             lineUnit.style.zIndex = "";
+            lineUnit.style.opacity = "1";
           });
         }
       }
@@ -2321,6 +2385,7 @@ export async function runLyricAnimation({
       const stagger = units.length > 1 ? (totalSec * staggerShare) / (units.length - 1) : 0;
       const fromT = formatTransform(from, to);
       const toT = formatTransform(to, from);
+      const microOpacity = phase === "enter" ? MICRO_FADE_ENTER_OPACITY : MICRO_FADE_EXIT_OPACITY;
       const tempNodes = [];
       const animations = buildHasBgLinePillAnims(units, phase, duration, stagger, allowOpacityFade);
 
@@ -2334,7 +2399,7 @@ export async function runLyricAnimation({
           echo.setAttribute("aria-hidden", "true");
           echo.innerHTML = lineUnit.innerHTML;
           echo.style.cssText =
-            "position:absolute;inset:0;pointer-events:none;white-space:inherit;visibility:visible;opacity:0.45;";
+            "position:absolute;inset:0;pointer-events:none;white-space:inherit;visibility:visible;opacity:0.42;";
           lineUnit.appendChild(echo);
           tempNodes.push(echo);
 
@@ -2343,17 +2408,19 @@ export async function runLyricAnimation({
               echo,
               phase === "enter"
                 ? {
-                    transform: [`translate3d(0, ${offsetY}px, 0) scale(0.94)`, "translate3d(0, 0px, 0) scale(1)"]
+                    transform: [`translate3d(0, ${offsetY}px, 0) scale(0.94)`, "translate3d(0, 0px, 0) scale(1)"],
+                    opacity: [0, 0.42, 0]
                   }
                 : {
-                    transform: ["translate3d(0, 0px, 0) scale(1)", `translate3d(0, ${offsetY}px, 0) scale(0.94)`]
+                    transform: ["translate3d(0, 0px, 0) scale(1)", `translate3d(0, ${offsetY}px, 0) scale(0.94)`],
+                    opacity: [0.42, 0]
                   },
               { duration, delay, ease }
             )
           );
         });
 
-        lineUnit.style.opacity = "1";
+        lineUnit.style.opacity = phase === "enter" ? "0" : "1";
         lineUnit.style.transform = fromT;
         lineUnit.style.clipPath =
           phase === "enter" ? "inset(100% -12% 0% -12%)" : "inset(-10% -12% -10% -12%)";
@@ -2365,6 +2432,7 @@ export async function runLyricAnimation({
                 phase === "enter"
                   ? ["inset(100% -12% 0% -12%)", "inset(-10% -12% -10% -12%)"]
                   : ["inset(-10% -12% -10% -12%)", "inset(100% -12% 0% -12%)"],
+              opacity: microOpacity,
               transform: [fromT, toT]
             },
             { duration, delay, ease }
@@ -2380,6 +2448,7 @@ export async function runLyricAnimation({
           units.forEach((pill) => {
             const lineUnit = pill.querySelector(".lyric-anim-line") || pill;
             lineUnit.style.clipPath = "";
+            lineUnit.style.opacity = "1";
           });
         }
       }
@@ -2392,10 +2461,11 @@ export async function runLyricAnimation({
       const duration = totalSec * (1 - staggerShare);
       const stagger = units.length > 1 ? (totalSec * staggerShare) / (units.length - 1) : 0;
       const rawX = phase === "enter" ? from.x : to.x;
-      const negShift = formatSignedOffset(rawX, -1, 105);
-      const posShift = formatSignedOffset(rawX, 1, 105);
+      const negShift = formatSignedOffset(rawX, -1, 108);
+      const posShift = formatSignedOffset(rawX, 1, 108);
       const negCss = typeof negShift === "string" ? negShift : `${negShift}px`;
       const posCss = typeof posShift === "string" ? posShift : `${posShift}px`;
+      const microOpacity = phase === "enter" ? MICRO_FADE_ENTER_OPACITY : MICRO_FADE_EXIT_OPACITY;
       const tempNodes = [];
       const hiddenHosts = [];
       const clippedPills = [];
@@ -2403,7 +2473,7 @@ export async function runLyricAnimation({
 
       units.forEach((pill, index) => {
         const lineUnit = pill.querySelector(".lyric-anim-line") || pill;
-        pill.style.clipPath = "inset(-18% 0% -18% 0%)";
+        applyMaskClipStyle(pill, "horizontal");
         clippedPills.push(pill);
         lineUnit.style.position = "relative";
         const delay = index * stagger;
@@ -2431,10 +2501,12 @@ export async function runLyricAnimation({
             topHalf,
             phase === "enter"
               ? {
-                  transform: [`translate3d(${negCss}, 0, 0)`, "translate3d(0%, 0, 0)"]
+                  transform: [`translate3d(${negCss}, 0, 0)`, "translate3d(0%, 0, 0)"],
+                  opacity: microOpacity
                 }
               : {
-                  transform: ["translate3d(0%, 0, 0)", `translate3d(${negCss}, 0, 0)`]
+                  transform: ["translate3d(0%, 0, 0)", `translate3d(${negCss}, 0, 0)`],
+                  opacity: microOpacity
                 },
             { duration, delay, ease }
           ),
@@ -2442,10 +2514,12 @@ export async function runLyricAnimation({
             bottomHalf,
             phase === "enter"
               ? {
-                  transform: [`translate3d(${posCss}, 0, 0)`, "translate3d(0%, 0, 0)"]
+                  transform: [`translate3d(${posCss}, 0, 0)`, "translate3d(0%, 0, 0)"],
+                  opacity: microOpacity
                 }
               : {
-                  transform: ["translate3d(0%, 0, 0)", `translate3d(${posCss}, 0, 0)`]
+                  transform: ["translate3d(0%, 0, 0)", `translate3d(${posCss}, 0, 0)`],
+                  opacity: microOpacity
                 },
             { duration, delay, ease }
           )
@@ -2457,7 +2531,7 @@ export async function runLyricAnimation({
       } finally {
         tempNodes.forEach((n) => n.remove());
         clippedPills.forEach((p) => {
-          if (phase === "enter") p.style.clipPath = "";
+          if (phase === "enter") clearMaskClipStyle(p);
         });
         hiddenHosts.forEach((host) => {
           host.style.visibility = phase === "enter" ? "" : "hidden";
@@ -2471,6 +2545,7 @@ export async function runLyricAnimation({
       const staggerShare = units.length > 1 ? 0.3 : 0;
       const duration = totalSec * (1 - staggerShare);
       const stagger = units.length > 1 ? (totalSec * staggerShare) / (units.length - 1) : 0;
+      const microOpacity = phase === "enter" ? MICRO_FADE_ENTER_OPACITY : MICRO_FADE_EXIT_OPACITY;
       const tempNodes = [];
       const animations = buildHasBgLinePillAnims(units, phase, duration, stagger, allowOpacityFade);
 
@@ -2486,7 +2561,7 @@ export async function runLyricAnimation({
         pill.appendChild(bar);
         tempNodes.push(bar);
 
-        lineUnit.style.opacity = "1";
+        lineUnit.style.opacity = phase === "enter" ? "0" : "1";
         lineUnit.style.clipPath =
           phase === "enter" ? "inset(-15% 100% -15% -12%)" : "inset(-15% -12% -15% -12%)";
 
@@ -2497,7 +2572,8 @@ export async function runLyricAnimation({
               clipPath:
                 phase === "enter"
                   ? ["inset(-15% 100% -15% -12%)", "inset(-15% -12% -15% -12%)"]
-                  : ["inset(-15% -12% -15% -12%)", "inset(-15% 100% -15% -12%)"]
+                  : ["inset(-15% -12% -15% -12%)", "inset(-15% 100% -15% -12%)"],
+              opacity: microOpacity
             },
             { duration, delay, ease }
           ),
@@ -2506,11 +2582,13 @@ export async function runLyricAnimation({
             phase === "enter"
               ? {
                   left: ["0%", "100%"],
-                  scaleY: [0, 1, 1, 0]
+                  scaleY: [0, 1, 1, 0],
+                  opacity: [0, 1, 1, 0]
                 }
               : {
                   left: ["100%", "0%"],
-                  scaleY: [0, 1, 1, 0]
+                  scaleY: [0, 1, 1, 0],
+                  opacity: [0, 1, 1, 0]
                 },
             { duration, delay, ease }
           )
@@ -2525,6 +2603,7 @@ export async function runLyricAnimation({
           units.forEach((pill) => {
             const lineUnit = pill.querySelector(".lyric-anim-line") || pill;
             lineUnit.style.clipPath = "";
+            lineUnit.style.opacity = "1";
           });
         }
       }
@@ -2554,18 +2633,31 @@ export async function runLyricAnimation({
     const fromClipPath = from.clipPath || "inset(0% 0% 0% 0%)";
     const toClipPath = to.clipPath || "inset(0% 0% 0% 0%)";
 
-    const hiddenByGeometry =
-      Boolean(preset.maskClip) ||
-      isGeometricallyHidden(phase === "enter" ? from : to);
-    const needsInstantSnap = !allowOpacityFade && !hiddenByGeometry;
+    // Only intentional discrete presets (typewriter, shared-axis-y) use 1ms instant snap.
+    // All smooth presets use either full dissolve (allowOpacityFade) or subtle lead/tail
+    // micro-fade so upward/directional exits glide & dissolve smoothly without "kepentok".
+    const useMicroFade = !isStepped && !allowOpacityFade;
+    const hasAnimatedOpacity = allowOpacityFade || useMicroFade;
+    const opacityKeyframes = allowOpacityFade
+      ? [fromOpacity, toOpacity]
+      : phase === "enter"
+      ? MICRO_FADE_ENTER_OPACITY
+      : MICRO_FADE_EXIT_OPACITY;
 
-    const pillAnims = buildPillFadeAnims(container, units, phase, totalSec, allowOpacityFade);
+    const pillAnims = buildPillFadeAnims(
+      container,
+      units,
+      phase,
+      totalSec,
+      allowOpacityFade,
+      isStepped
+    );
 
     const willChangeProp = hasBlur
-      ? allowOpacityFade
+      ? hasAnimatedOpacity
         ? "transform, opacity, filter"
         : "transform, filter"
-      : allowOpacityFade
+      : hasAnimatedOpacity
       ? "transform, opacity"
       : "transform";
 
@@ -2579,11 +2671,11 @@ export async function runLyricAnimation({
       unit.style.filter = fromBlurVal > 0 ? fromBlur : "";
       if (hasClipPath) unit.style.clipPath = fromClipPath;
 
-      if (needsInstantSnap) {
+      if (isStepped) {
         const snap = scheduleInstantOpacitySnap(unit, phase, delay, duration);
         if (snap) animations.push(snap);
       } else {
-        unit.style.opacity = String(fromOpacity);
+        unit.style.opacity = String(opacityKeyframes[0]);
       }
 
       const keyframes = {
@@ -2592,8 +2684,8 @@ export async function runLyricAnimation({
       if (hasBlur) {
         keyframes.filter = [fromBlur, toBlur];
       }
-      if (allowOpacityFade) {
-        keyframes.opacity = [fromOpacity, toOpacity];
+      if (hasAnimatedOpacity) {
+        keyframes.opacity = opacityKeyframes;
       }
       if (hasClipPath) {
         keyframes.clipPath = [fromClipPath, toClipPath];
@@ -2616,7 +2708,7 @@ export async function runLyricAnimation({
   } finally {
     if (phase === "enter" && !abortSignal?.aborted && maskTargets.length > 0) {
       maskTargets.forEach((el) => {
-        el.style.clipPath = "";
+        clearMaskClipStyle(el);
       });
     }
     onFinished();

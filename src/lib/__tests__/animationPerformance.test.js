@@ -4,6 +4,7 @@ import { ANIMATION_PRESETS, runLyricAnimation } from "../animationPresets.js";
 function createFakeUnit() {
   let recordedKeyframes = null;
   let recordedOpts = null;
+  const allCalls = [];
   let cancelled = false;
 
   const unit = {
@@ -13,6 +14,7 @@ function createFakeUnit() {
     animate(keyframes, opts) {
       recordedKeyframes = keyframes;
       recordedOpts = opts;
+      allCalls.push({ keyframes, opts });
       let resolveFinished;
       const finished = new Promise((resolve) => {
         resolveFinished = resolve;
@@ -31,7 +33,7 @@ function createFakeUnit() {
         }
       };
     },
-    getRecorded: () => ({ recordedKeyframes, recordedOpts, cancelled })
+    getRecorded: () => ({ recordedKeyframes, recordedOpts, allCalls, cancelled })
   };
   return unit;
 }
@@ -78,5 +80,50 @@ describe("Lyric Animation Performance & Responsiveness", () => {
     ac.abort();
     await promise;
     expect(finished).toBe(true);
+  });
+
+  it("applies subtle lead/tail opacity micro-fade instead of 1ms instant snap on smooth presets", async () => {
+    const enterUnit = createFakeUnit();
+    await runLyricAnimation({
+      units: [enterUnit],
+      phase: "enter",
+      preset: ANIMATION_PRESETS["cinematic-blur"],
+      durationSeconds: 0.6
+    });
+    const enterRec = enterUnit.getRecorded();
+    expect(enterRec.allCalls.some((c) => c.opts?.easing === "steps(1, end)")).toBe(false);
+    expect(enterRec.recordedKeyframes.opacity).toEqual([0, 0.88, 1]);
+    expect(enterUnit.style.opacity).toBe("1");
+
+    const exitUnit = createFakeUnit();
+    await runLyricAnimation({
+      units: [exitUnit],
+      phase: "exit",
+      preset: ANIMATION_PRESETS["smooth-fade-slide"],
+      durationSeconds: 0.6
+    });
+    const exitRec = exitUnit.getRecorded();
+    expect(exitRec.allCalls.some((c) => c.opts?.easing === "steps(1, end)")).toBe(false);
+    expect(exitRec.recordedKeyframes.opacity).toEqual([1, 0.82, 0]);
+  });
+
+  it("preserves crisp stepped cuts on intentional discrete presets and avoids braking exit curves", async () => {
+    const typeUnit = createFakeUnit();
+    await runLyricAnimation({
+      units: [typeUnit],
+      phase: "enter",
+      preset: ANIMATION_PRESETS["typewriter"],
+      durationSeconds: 0.5
+    });
+    const typeRec = typeUnit.getRecorded();
+    expect(typeRec.allCalls.some((c) => c.opts?.easing === "steps(1, end)")).toBe(true);
+
+    for (const preset of Object.values(ANIMATION_PRESETS)) {
+      if (preset.exit?.stepped || preset.customRenderer === "enchanted-flicker") continue;
+      const [x1, , x2, y2] = preset.exit.easing;
+      // Ensure no smooth preset decelerates/brakes to a stop at the end of exit
+      const brakesAtEnd = x2 < 0.75 && y2 >= 0.9;
+      expect(brakesAtEnd, `Preset ${preset.id} exit easing [${x1}, ..., ${x2}, ${y2}] brakes at end`).toBe(false);
+    }
   });
 });
