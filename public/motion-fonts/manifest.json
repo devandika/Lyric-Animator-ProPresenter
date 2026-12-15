@@ -1,0 +1,230 @@
+﻿[
+    {
+        "family":  "Montserrat",
+        "weight":  300,
+        "style":  "normal",
+        "file":  "Montserrat-300-normal.ttf"
+    },
+    {
+        "family":  "Montserrat",
+        "weight":  600,
+        "style":  "normal",
+        "file":  "Montserrat-600-normal.ttf"
+    },
+    {
+        "family":  "Montserrat",
+        "weight":  800,
+        "style":  "normal",
+        "file":  "Montserrat-800-normal.ttf"
+    },
+    {
+        "family":  "Montserrat",
+        "weight":  900,
+        "style":  "normal",
+        "file":  "Montserrat-900-normal.ttf"
+    },
+    {
+        "family":  "Bebas Neue",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "BebasNeue-400-normal.ttf"
+    },
+    {
+        "family":  "Anton",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "Anton-400-normal.ttf"
+    },
+    {
+        "family":  "Oswald",
+        "weight":  300,
+        "style":  "normal",
+        "file":  "Oswald-300-normal.ttf"
+    },
+    {
+        "family":  "Oswald",
+        "weight":  500,
+        "style":  "normal",
+        "file":  "Oswald-500-normal.ttf"
+    },
+    {
+        "family":  "Oswald",
+        "weight":  700,
+        "style":  "normal",
+        "file":  "Oswald-700-normal.ttf"
+    },
+    {
+        "family":  "Barlow Condensed",
+        "weight":  300,
+        "style":  "normal",
+        "file":  "BarlowCondensed-300-normal.ttf"
+    },
+    {
+        "family":  "Barlow Condensed",
+        "weight":  600,
+        "style":  "normal",
+        "file":  "BarlowCondensed-600-normal.ttf"
+    },
+    {
+        "family":  "Barlow Condensed",
+        "weight":  800,
+        "style":  "normal",
+        "file":  "BarlowCondensed-800-normal.ttf"
+    },
+    {
+        "family":  "Archivo Black",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "ArchivoBlack-400-normal.ttf"
+    },
+    {
+        "family":  "Outfit",
+        "weight":  300,
+        "style":  "normal",
+        "file":  "Outfit-300-normal.ttf"
+    },
+    {
+        "family":  "Outfit",
+        "weight":  600,
+        "style":  "normal",
+        "file":  "Outfit-600-normal.ttf"
+    },
+    {
+        "family":  "Outfit",
+        "weight":  800,
+        "style":  "normal",
+        "file":  "Outfit-800-normal.ttf"
+    },
+    {
+        "family":  "Cinzel",
+        "weight":  500,
+        "style":  "normal",
+        "file":  "Cinzel-500-normal.ttf"
+    },
+    {
+        "family":  "Cinzel",
+        "weight":  700,
+        "style":  "normal",
+        "file":  "Cinzel-700-normal.ttf"
+    },
+    {
+        "family":  "Cinzel",
+        "weight":  900,
+        "style":  "normal",
+        "file":  "Cinzel-900-normal.ttf"
+    },
+    {
+        "family":  "Playfair Display",
+        "weight":  700,
+        "style":  "italic",
+        "file":  "PlayfairDisplay-700-italic.ttf"
+    },
+    {
+        "family":  "Playfair Display",
+        "weight":  500,
+        "style":  "normal",
+        "file":  "PlayfairDisplay-500-normal.ttf"
+    },
+    {
+        "family":  "Playfair Display",
+        "weight":  700,
+        "style":  "normal",
+        "file":  "PlayfairDisplay-700-normal.ttf"
+    },
+    {
+        "family":  "Cormorant Garamond",
+        "weight":  700,
+        "style":  "italic",
+        "file":  "CormorantGaramond-700-italic.ttf"
+    },
+    {
+        "family":  "Cormorant Garamond",
+        "weight":  500,
+        "style":  "normal",
+        "file":  "CormorantGaramond-500-normal.ttf"
+    },
+    {
+        "family":  "Cormorant Garamond",
+        "weight":  700,
+        "style":  "normal",
+        "file":  "CormorantGaramond-700-normal.ttf"
+    },
+    {
+        "family":  "Fredoka",
+        "weight":  600,
+        "style":  "normal",
+        "file":  "Fredoka-600-normal.ttf"
+    },
+    {
+        "family":  "Fredoka",
+        "weight":  700,
+        "style":  "normal",
+        "file":  "Fredoka-700-normal.ttf"
+    },
+    {
+        "family":  "Rubik",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "Rubik-400-normal.ttf"
+    },
+    {
+        "family":  "Rubik",
+        "weight":  700,
+        "style":  "normal",
+        "file":  "Rubik-700-normal.ttf"
+    },
+    {
+        "family":  "Rubik",
+        "weight":  900,
+        "style":  "normal",
+        "file":  "Rubik-900-normal.ttf"
+    },
+    {
+        "family":  "Space Grotesk",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "SpaceGrotesk-400-normal.ttf"
+    },
+    {
+        "family":  "Space Grotesk",
+        "weight":  700,
+        "style":  "normal",
+        "file":  "SpaceGrotesk-700-normal.ttf"
+    },
+    {
+        "family":  "Plus Jakarta Sans",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "PlusJakartaSans-400-normal.ttf"
+    },
+    {
+        "family":  "Plus Jakarta Sans",
+        "weight":  700,
+        "style":  "normal",
+        "file":  "PlusJakartaSans-700-normal.ttf"
+    },
+    {
+        "family":  "Plus Jakarta Sans",
+        "weight":  800,
+        "style":  "normal",
+        "file":  "PlusJakartaSans-800-normal.ttf"
+    },
+    {
+        "family":  "Syne",
+        "weight":  700,
+        "style":  "normal",
+        "file":  "Syne-700-normal.ttf"
+    },
+    {
+        "family":  "Syne",
+        "weight":  800,
+        "style":  "normal",
+        "file":  "Syne-800-normal.ttf"
+    },
+    {
+        "family":  "Caveat",
+        "weight":  700,
+        "style":  "normal",
+        "file":  "Caveat-700-normal.ttf"
+    }
+]

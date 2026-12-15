@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { importPresetsFromJsonString } from "../lib/customPresetManager";
 
-export function PresetDropzoneOverlay({ onPresetImported }) {
+export function PresetDropzoneOverlay({ onPresetImported, disabled = false }) {
   const [isDragging, setIsDragging] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const dragCounterRef = useRef(0);
@@ -16,6 +16,12 @@ export function PresetDropzoneOverlay({ onPresetImported }) {
   };
 
   useEffect(() => {
+    if (disabled) {
+      dragCounterRef.current = 0;
+      setIsDragging(false);
+      return undefined;
+    }
+
     const handleDragEnter = (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -54,27 +60,66 @@ export function PresetDropzoneOverlay({ onPresetImported }) {
 
       let totalSuccess = 0;
       let lastResult = null;
+      let totalMotionSongs = 0;
+      let totalMotionSlides = 0;
 
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        if (file.name.endsWith(".json") || file.type === "application/json") {
+        const lowerName = String(file.name || "").toLowerCase();
+        const isLyricPack = lowerName.endsWith(".lyricpack");
+        const isJson = lowerName.endsWith(".json") || file.type === "application/json";
+
+        if (isLyricPack || isJson) {
           try {
             const text = await file.text();
-            const res = importPresetsFromJsonString(text);
-            if (res.success) {
-              totalSuccess += res.count;
-              lastResult = res;
+            let parsedProbe = null;
+            try {
+              parsedProbe = JSON.parse(text);
+            } catch (_) {}
+
+            const looksLikeMotionPack =
+              isLyricPack ||
+              parsedProbe?.format === "lyric-animator-motion-pack" ||
+              (parsedProbe && typeof parsedProbe === "object" && Array.isArray(parsedProbe.slides) && parsedProbe.title);
+
+            if (looksLikeMotionPack) {
+              const msApi = window.electronAPI?.motionStudio;
+              if (!msApi?.importPackJson) {
+                showToast("Import paket lagu hanya tersedia di aplikasi desktop.", true);
+                return;
+              }
+              const res = await msApi.importPackJson(text);
+              if (res?.ok) {
+                totalMotionSongs += res.importedCount || 0;
+                totalMotionSlides += res.totalSlides || 0;
+              } else {
+                showToast(`Gagal mengimpor "${file.name}": ${res?.error || "Format tidak valid"}`, true);
+                return;
+              }
             } else {
-              showToast(`Gagal mengimpor "${file.name}": ${res.error}`, true);
-              return;
+              const res = importPresetsFromJsonString(text);
+              if (res.success) {
+                totalSuccess += res.count;
+                lastResult = res;
+              } else {
+                showToast(`Gagal mengimpor "${file.name}": ${res.error}`, true);
+                return;
+              }
             }
           } catch (err) {
             showToast(`Gagal membaca file "${file.name}": ${err.message}`, true);
             return;
           }
         } else {
-          showToast(`File "${file.name}" dilewati. Harap gunakan file berformat .json`, true);
+          showToast(`File "${file.name}" dilewati. Gunakan file .lyricpack atau .json`, true);
         }
+      }
+
+      if (totalMotionSongs > 0) {
+        showToast(
+          `🎬 Sukses! ${totalMotionSongs} lagu Motion (${totalMotionSlides} slide) di-import. Nyalakan tombol Motion untuk langsung tampil di layar jemaat!`,
+          false
+        );
       }
 
       if (totalSuccess > 0 && lastResult) {
@@ -97,7 +142,7 @@ export function PresetDropzoneOverlay({ onPresetImported }) {
       window.removeEventListener("drop", handleDrop);
       if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     };
-  }, [onPresetImported]);
+  }, [onPresetImported, disabled]);
 
   return (
     <>
@@ -124,14 +169,14 @@ export function PresetDropzoneOverlay({ onPresetImported }) {
         <div className="preset-dropzone-overlay">
           <div className="preset-dropzone-box">
             <div className="dropzone-icon">📥</div>
-            <h2 className="dropzone-title">Lepaskan File Preset (.json) di Sini</h2>
+            <h2 className="dropzone-title">Lepaskan Paket Lagu (.lyricpack) atau Preset (.json)</h2>
             <p className="dropzone-subtitle">
-              File preset animasi transisi atau efek teks akan otomatis ditambahkan ke daftar pilihan <b>Kustom</b>
+              Paket lagu Motion otomatis masuk ke daftar & siap tampil di layar jemaat; file preset otomatis masuk ke daftar <b>Kustom</b>
             </p>
             <div className="dropzone-tags">
+              <span>✓ Paket Lagu Motion (.lyricpack)</span>
               <span>✓ Preset Animasi (In/Out)</span>
               <span>✓ Preset Wiggle & Efek Teks</span>
-              <span>✓ Batch Pack (.json)</span>
             </div>
           </div>
         </div>

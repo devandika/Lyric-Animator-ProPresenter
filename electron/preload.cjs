@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("electronAPI", {
   getScreens: () => ipcRenderer.invoke("get-screens"),
@@ -80,6 +80,61 @@ contextBridge.exposeInMainWorld("electronAPI", {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on("update-status", handler);
     return () => ipcRenderer.removeListener("update-status", handler);
+  },
+
+  // Isolated Motion Lyric Studio Sub-App API
+  motionStudio: {
+    openWindow: () => ipcRenderer.invoke("motion-open-studio"),
+    setStudioMode: (active) => ipcRenderer.send("motion-set-studio-mode", Boolean(active)),
+    getPathForFile: (file) => {
+      try {
+        return webUtils?.getPathForFile ? webUtils.getPathForFile(file) : file?.path || "";
+      } catch (_) {
+        return file?.path || "";
+      }
+    },
+    listSongs: () => ipcRenderer.invoke("motion-list-songs"),
+    getSong: (songId) => ipcRenderer.invoke("motion-get-song", songId),
+    saveSong: (songData) => ipcRenderer.invoke("motion-save-song", songData),
+    deleteSong: (songId) => ipcRenderer.invoke("motion-delete-song", songId),
+    getLiveIndex: () => ipcRenderer.invoke("motion-get-live-index"),
+    exportPack: (payload) => ipcRenderer.invoke("motion-export-pack", payload),
+    importPackJson: (jsonText) => ipcRenderer.invoke("motion-import-pack-json", { jsonText }),
+    importPackDialog: () => ipcRenderer.invoke("motion-import-pack-dialog"),
+    openRendersFolder: (songId) => ipcRenderer.invoke("motion-open-renders-folder", songId),
+    onLiveIndexUpdated: (callback) => {
+      const handler = (_event, index) => callback(index);
+      ipcRenderer.on("motion-live-index-updated", handler);
+      return () => ipcRenderer.removeListener("motion-live-index-updated", handler);
+    },
+    getFonts: () => ipcRenderer.invoke("motion-get-fonts"),
+    installBundledFonts: () => ipcRenderer.invoke("motion-install-bundled-fonts"),
+    selectExportFolder: () => ipcRenderer.invoke("motion-select-export-folder"),
+    renderStart: (payload) => ipcRenderer.invoke("motion-render-start", payload),
+    renderFrame: (sessionId, buffer) =>
+      ipcRenderer.invoke("motion-render-frame", { sessionId, buffer }),
+    renderFinish: (sessionId) => ipcRenderer.invoke("motion-render-finish", { sessionId }),
+    renderCancel: (sessionId) => ipcRenderer.invoke("motion-render-cancel", { sessionId }),
+    selectAudioFile: () => ipcRenderer.invoke("motion-select-audio-file"),
+    getWhisperStatus: () => ipcRenderer.invoke("motion-whisper-status"),
+    openWhisperDir: () => ipcRenderer.invoke("motion-whisper-open-dir"),
+    downloadWhisperModel: () => ipcRenderer.invoke("motion-whisper-download-model"),
+    onWhisperDownloadProgress: (callback) => {
+      const handler = (_event, progress) => callback(progress);
+      ipcRenderer.on("motion-whisper-download-progress", handler);
+      return () => ipcRenderer.removeListener("motion-whisper-download-progress", handler);
+    },
+    onWhisperAnalyzeProgress: (callback) => {
+      const handler = (_event, progress) => callback(progress);
+      ipcRenderer.on("motion-whisper-analyze-progress", handler);
+      return () => ipcRenderer.removeListener("motion-whisper-analyze-progress", handler);
+    },
+    analyzeAudio: (audioPath, options = {}) =>
+      ipcRenderer.invoke("motion-analyze-audio", {
+        audioPath,
+        prompt: options?.prompt || "",
+        language: options?.language || "id"
+      })
   },
 
   isElectron: true

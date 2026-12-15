@@ -8,6 +8,7 @@ import {
   doesThemeHaveSlideVideo
 } from "./ThemedLyricStage";
 import { MediaLayer } from "./MediaLayer";
+import { MotionLyricOverlay } from "./motion/MotionLyricOverlay";
 
 /**
  * Dedicated Fullscreen Projector / Pop-out Live Program View
@@ -30,6 +31,11 @@ export function ProjectorOutputView({ isPopout = false }) {
     slideTransition: null,
     stageMessage: ""
   });
+  const [motionClipState, setMotionClipState] = useState({
+    activeClip: null,
+    nextClip: null
+  });
+  const [failedMotionUrl, setFailedMotionUrl] = useState("");
   const bcRef = useRef(null);
   const configRef = useRef(config);
   configRef.current = config;
@@ -63,12 +69,20 @@ export function ProjectorOutputView({ isPopout = false }) {
         setLayerState(data.layerState);
       } else if (data?.type === "COUNTDOWN_RUNTIME_UPDATE" && data.runtime) {
         setCountdownRuntime(data.runtime);
+      } else if (data?.type === "MOTION_CLIP_UPDATE") {
+        setMotionClipState({
+          activeClip: data.activeClip || null,
+          nextClip: data.nextClip || null
+        });
       } else if (data?.type === "SYNC_STATE") {
         setSlideText(data.text || "");
         if (data.config) setConfig(data.config);
         if ("themeInfo" in data) setThemeInfo(data.themeInfo || null);
         if (data.layerState) setLayerState(data.layerState);
         if (data.countdownRuntime) setCountdownRuntime(data.countdownRuntime);
+        if ("motionClipState" in data) {
+          setMotionClipState(data.motionClipState || { activeClip: null, nextClip: null });
+        }
       }
     };
 
@@ -143,14 +157,37 @@ export function ProjectorOutputView({ isPopout = false }) {
     ? "Video Lirik Slide terdeteksi"
     : "Ayat Alkitab terdeteksi";
 
+  const effectiveMotionClip = motionClipState?.activeClip
+    ? motionClipState.activeClip.webmUrl &&
+      motionClipState.activeClip.webmUrl === failedMotionUrl
+      ? motionClipState.activeClip.slideSpec
+        ? { ...motionClipState.activeClip, webmUrl: "" }
+        : null
+      : motionClipState.activeClip
+    : null;
+
+  const isMotionOverlayActive = Boolean(
+    effectiveMotionClip &&
+      (effectiveMotionClip.webmUrl || effectiveMotionClip.slideSpec) &&
+      !isCurrentScripture &&
+      Boolean(slideText)
+  );
+
   const content = (
     <>
       <MediaLayer
         media={layerState.activeMedia}
         transition={layerState.mediaTransition}
       />
+      <MotionLyricOverlay
+        activeClip={isMotionOverlayActive ? effectiveMotionClip : null}
+        nextClip={motionClipState.nextClip}
+        onPlaybackError={(url) => {
+          if (url) setFailedMotionUrl(url);
+        }}
+      />
       <ThemedLyricStage
-        text={slideText}
+        text={isMotionOverlayActive ? "" : slideText}
         themeInfo={themeInfo}
         presetId={effectiveSlide.presetId}
         durationSeconds={effectiveSlide.durationSeconds}

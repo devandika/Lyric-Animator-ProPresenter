@@ -5297,3 +5297,52 @@ input:focus, select:focus {
   gap: 12px;
   flex-wrap: wrap;
 }
+
+/* =========================================================
+   CSS MASK REVEAL PROPERTIES (VanoWorship Studio Engine)
+   ========================================================= */
+@property --mask-spread {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 170%;
+}
+
+@property --mask-dissolve {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+
+.lyric-mask-top-center {
+  -webkit-mask-image: radial-gradient(
+    ellipse var(--mask-spread) var(--mask-spread) at 50% 0%,
+    #000 0%,
+    #000 35%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    ellipse var(--mask-spread) var(--mask-spread) at 50% 0%,
+    #000 0%,
+    #000 35%,
+    transparent 100%
+  );
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.lyric-mask-dissolve {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 1) var(--mask-dissolve),
+    transparent calc(var(--mask-dissolve) + 28%)
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 1) var(--mask-dissolve),
+    transparent calc(var(--mask-dissolve) + 28%)
+  );
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}

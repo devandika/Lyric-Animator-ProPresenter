@@ -1,7 +1,14 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { ProPresenterLiveApp } from "./components/ProPresenterLiveApp";
 import { ProjectorOutputView } from "./components/ProjectorOutputView";
 import { MobileRemoteView } from "./components/MobileRemoteView";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+
+const LazyMotionStudioView = lazy(() =>
+  import("./components/motion/MotionStudioView").then((m) => ({
+    default: m.MotionStudioView
+  }))
+);
 
 export default function App() {
   const [currentHash, setCurrentHash] = useState(() => window.location.hash || "");
@@ -16,6 +23,22 @@ export default function App() {
 
   const urlParams = new URLSearchParams(window.location.search);
   const modeParam = urlParams.get("mode");
+
+  if (modeParam === "motion-studio") {
+    return (
+      <ErrorBoundary>
+        <Suspense
+          fallback={
+            <div style={{ display: "grid", placeItems: "center", height: "100vh", background: "#0b0e14", color: "#94a3b8" }}>
+              Memuat Motion Lyric Studio...
+            </div>
+          }
+        >
+          <LazyMotionStudioView />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
 
   if (modeParam === "projector") {
     return <ProjectorOutputView />;

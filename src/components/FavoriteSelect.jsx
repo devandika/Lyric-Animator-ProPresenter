@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { PresetHoverPreview } from "./PresetHoverPreview";
+import { MotionHoverPreview } from "./motion/MotionHoverPreview";
 
 /**
  * Custom dropdown select supporting a top "⭐ Favorit" group (while keeping
@@ -17,7 +18,7 @@ export function FavoriteSelect({
   onToggleFavorite,
   ariaLabel = "Pilih opsi",
   className = "",
-  previewMode = null, // "animation" | "effect" | null
+  previewMode = null, // "animation" | "effect" | "motion" | null
   previewOptions = null
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -230,12 +231,20 @@ export function FavoriteSelect({
         )}
 
       {isOpen && previewMode && hoveredPreview && (
-        <PresetHoverPreview
-          mode={previewMode}
-          item={hoveredPreview.item}
-          anchorRect={hoveredPreview.anchorRect}
-          options={previewOptions || {}}
-        />
+        previewMode === "motion" ? (
+          <MotionHoverPreview
+            item={hoveredPreview.item}
+            anchorRect={hoveredPreview.anchorRect}
+            options={previewOptions || {}}
+          />
+        ) : (
+          <PresetHoverPreview
+            mode={previewMode}
+            item={hoveredPreview.item}
+            anchorRect={hoveredPreview.anchorRect}
+            options={previewOptions || {}}
+          />
+        )
       )}
     </div>
   );

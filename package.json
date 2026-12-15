@@ -1,6 +1,6 @@
 {
   "name": "animasi-lirik-gemini",
-  "version": "2.1.9",
+  "version": "2.3.0",
   "description": "ProPresenter Lyric Animator with After Effects text animations and wiggle effects",
   "author": "devandika",
   "private": true,
@@ -26,10 +26,12 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "!electron/motion/whisper-bin/**/*",
       "package.json"
     ],
     "asarUnpack": [
-      "**/node_modules/ffmpeg-static/**"
+      "**/node_modules/ffmpeg-static/**",
+      "dist/motion-fonts/**/*"
     ],
     "publish": [
       {
@@ -40,6 +42,19 @@
     ],
     "win": {
       "icon": "electron/assets/app-icon.ico",
+      "extraResources": [
+        {
+          "from": "electron/motion/whisper-bin",
+          "to": "whisper-bin",
+          "filter": [
+            "**/*",
+            "!ggml-*.bin",
+            "!llama.dll",
+            "!SDL2.dll",
+            "!parakeet.dll"
+          ]
+        }
+      ],
       "target": [
         {
           "target": "nsis",

@@ -1,0 +1,3672 @@
+import { useState, useEffect, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
+import { loadInitialConfig } from "../../lib/appConfig";
+import { FavoriteSelect } from "../FavoriteSelect";
+import {
+  LAYOUT_MODES,
+  ENTRANCE_TYPES,
+  EASING_TYPES,
+  IDLE_TYPES,
+  computeTextHash,
+  computeSlideSpecHash,
+  formatSlideMovFileBaseName
+} from "../../lib/motion/motionSchema";
+import { MOTION_STYLE_PACKS } from "../../lib/motion/stylePacks";
+import {
+  generateSlideChoreography,
+  generateSongChoreography,
+  buildSlidePhrases,
+  classifySongSection
+} from "../../lib/motion/autoChoreographer";
+import { renderMotionFrame } from "../../lib/motion/motionCanvasEngine";
+import {
+  CURATED_GOOGLE_FONT_FAMILIES,
+  ensureMotionFontsLoaded
+} from "../../lib/motion/fontLoader";
+import { renderSlideToVideo } from "../../lib/motion/motionRenderClient";
+import {
+  alignWhisperToSlides,
+  detectLyricsLanguage,
+  realignSingleSlideAfterTime
+} from "../../lib/motion/whisperAligner";
+import {
+  getGroupedLegacyEntrances,
+  getLegacyPresetByEntranceId,
+  mapLegacyTargetToUnit
+} from "../../lib/motion/legacyPresetAdapter";
+import "./motionStudio.css";
+
+const GROUPED_LEGACY_ENTRANCES = getGroupedLegacyEntrances();
+const MOTION_FAVORITES_STORAGE_KEY = "motion_studio_favorites_v1";
+const MOTION_SESSION_STORAGE_KEY = "motion_studio_last_session_v1";
+
+function formatMmSs(totalSec, withDecimal = false) {
+  const s = Math.max(0, Number(totalSec) || 0);
+  const mins = Math.floor(s / 60);
+  const rem = s - mins * 60;
+  if (withDecimal) {
+    const whole = Math.floor(rem);
+    const dec = Math.floor((rem - whole) * 10);
+    return `${mins}:${String(whole).padStart(2, "0")}.${dec}`;
+  }
+  return `${mins}:${String(Math.floor(rem)).padStart(2, "0")}`;
+}
+
+function loadLastMotionSession() {
+  try {
+    const raw = localStorage.getItem(MOTION_SESSION_STORAGE_KEY);
+    if (!raw) return { songId: "", slideIdx: 0, fullAudioTime: null };
+    const parsed = JSON.parse(raw);
+    return {
+      songId: String(parsed?.songId || ""),
+      slideIdx: Math.max(0, Number(parsed?.slideIdx || 0)),
+      fullAudioTime: Number.isFinite(Number(parsed?.fullAudioTime))
+        ? Math.max(0, Number(parsed.fullAudioTime))
+        : null
+    };
+  } catch (_) {
+    return { songId: "", slideIdx: 0, fullAudioTime: null };
+  }
+}
+
+function loadMotionFavorites() {
+  try {
+    const raw = localStorage.getItem(MOTION_FAVORITES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+const DEMO_SLIDES = [
+  { uuid: "demo-1", groupName: "Verse 1", text: "Dari utara ke selatan\nTerdengar pujian bagi Allah" },
+  { uuid: "demo-2", groupName: "Pre-Chorus", text: "Engkaulah Raja\nAtas dunia" },
+  { uuid: "demo-3", groupName: "Chorus", text: "Allahku dahsyat\nAllahku berkuasa" },
+  { uuid: "demo-4", groupName: "Bridge", text: "Serukan nama-Nya\nYesus Tuhan Raja" }
+];
+
+async function fetchActivePresentationFromProPresenter() {
+  const cfg = loadInitialConfig();
+  const host = String(cfg.proHost || cfg.host || "127.0.0.1").trim();
+  const port = Number(cfg.proPort || cfg.port || 50001);
+  const baseUrl = `http://${host}:${port}`;
+
+  const activeRes = await fetch(`${baseUrl}/v1/presentation/active`);
+  if (!activeRes.ok) {
+    throw new Error(`ProPresenter tidak merespons (${activeRes.status}). Pastikan Network API aktif.`);
+  }
+  const activeJson = await activeRes.json();
+  const pres = activeJson?.presentation;
+  if (!pres || !Array.isArray(pres.groups)) {
+    throw new Error("Tidak ada presentasi lagu yang sedang aktif di ProPresenter.");
+  }
+
+  let orderedGroups = pres.groups;
+  if (pres.current_arrangement && Array.isArray(pres.arrangements)) {
+    const arr = pres.arrangements.find((a) => a?.id?.uuid === pres.current_arrangement);
+    if (arr && Array.isArray(arr.groups) && arr.groups.length > 0) {
+      const mapped = arr.groups
+        .map((ref) => {
+          const key = typeof ref === "string" ? ref : ref?.uuid || ref?.name;
+          return pres.groups.find((g) => g.uuid === key || g.name === key);
+        })
+        .filter(Boolean);
+      if (mapped.length > 0) orderedGroups = mapped;
+    }
+  }
+
+  const slides = [];
+  for (const g of orderedGroups) {
+    for (const s of g?.slides || []) {
+      if (s?.enabled === false) continue;
+      const text = String(s?.text || "").replace(/\r\n/g, "\n").trim();
+      if (!text) continue;
+      slides.push({
+        uuid: String(s?.id?.uuid || s?.uuid || "").toLowerCase(),
+        groupName: String(g?.name || "Verse").trim(),
+        label: String(s?.label || "").trim(),
+        text
+      });
+    }
+  }
+
+  return {
+    presentationUuid: String(pres?.id?.uuid || pres?.uuid || "").toLowerCase(),
+    title: String(pres?.id?.name || pres?.name || "Lagu ProPresenter").trim(),
+    slides
+  };
+}
+
+function formatEditableNum(raw, factor = 1, decimals = 0) {
+  const scaled = (Number(raw) || 0) * factor;
+  if (decimals <= 0) return String(Math.round(scaled));
+  return String(Number(scaled.toFixed(decimals)));
+}
+
+function EditableNumberValue({
+  value,
+  min,
+  max,
+  step = 1,
+  factor = 1,
+  unit = "",
+  decimals = 0,
+  onChange
+}) {
+  const formatted = formatEditableNum(value, factor, decimals);
+  const [draft, setDraft] = useState(formatted);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(formatEditableNum(value, factor, decimals));
+    }
+  }, [value, factor, decimals, focused]);
+
+  const commit = (rawText) => {
+    const cleaned = String(rawText ?? "")
+      .trim()
+      .replace(",", ".")
+      .replace(/[^0-9.\-+]/g, "");
+    const parsed = Number(cleaned);
+    if (!cleaned || !Number.isFinite(parsed)) {
+      setDraft(formatEditableNum(value, factor, decimals));
+      return;
+    }
+    let nextRaw = parsed / factor;
+    if (Number.isFinite(min)) nextRaw = Math.max(min, nextRaw);
+    if (Number.isFinite(max)) nextRaw = Math.min(max, nextRaw);
+    const precision = step < 1 ? Math.max(decimals, String(step).split(".")[1]?.length || 2) : 0;
+    nextRaw = precision > 0 ? Number(nextRaw.toFixed(precision)) : Math.round(nextRaw);
+    onChange?.(nextRaw);
+    setDraft(formatEditableNum(nextRaw, factor, decimals));
+  };
+
+  return (
+    <span className={`ms-num-box ${focused ? "focused" : ""}`}>
+      <input
+        type="text"
+        inputMode="decimal"
+        className="ms-num-input"
+        style={{ width: `${Math.max(2, Math.min(5.5, (draft || "0").length + 0.4))}ch` }}
+        value={draft}
+        onFocus={(e) => {
+          setFocused(true);
+          e.target.select();
+        }}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          setFocused(false);
+          commit(draft);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            setDraft(formatEditableNum(value, factor, decimals));
+            setFocused(false);
+            e.currentTarget.blur();
+          } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            e.preventDefault();
+            const delta = (e.key === "ArrowUp" ? 1 : -1) * step;
+            let nextRaw = (Number(value) || 0) + delta;
+            if (Number.isFinite(min)) nextRaw = Math.max(min, nextRaw);
+            if (Number.isFinite(max)) nextRaw = Math.min(max, nextRaw);
+            const precision = step < 1 ? Math.max(decimals, String(step).split(".")[1]?.length || 2) : 0;
+            nextRaw = precision > 0 ? Number(nextRaw.toFixed(precision)) : Math.round(nextRaw);
+            onChange?.(nextRaw);
+            setDraft(formatEditableNum(nextRaw, factor, decimals));
+          }
+        }}
+        title="Klik untuk mengetik angka langsung (Enter untuk menerapkan)"
+      />
+      {unit && <span className="ms-num-unit">{unit}</span>}
+    </span>
+  );
+}
+
+export function MotionStudioView({ onBack = null } = {}) {
+  const [songs, setSongs] = useState([]);
+  const [activeSongId, setActiveSongId] = useState("");
+  const [activeSlideIdx, setActiveSlideIdx] = useState(0);
+  const [selectedPhraseIdx, setSelectedPhraseIdx] = useState(null); // null = Gabung (global), number = Baris tertentu
+  const [previewBg, setPreviewBg] = useState("checker"); // checker | dark | worship
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isLooping, setIsLooping] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [exportMenuPos, setExportMenuPos] = useState(null);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportSelectedIds, setExportSelectedIds] = useState([]);
+  const [exportPackName, setExportPackName] = useState("Paket_Ibadah");
+  const exportMenuRef = useRef(null);
+  const exportDropdownRef = useRef(null);
+  const [pxPerSec, setPxPerSec] = useState(140); // Timeline zoom scale (minPxPerSec..360 px/sec)
+  const [trackViewportW, setTrackViewportW] = useState(600);
+  const minPxPerSec = Math.max(10, Number(((Math.max(300, trackViewportW) - 18) / 30).toFixed(2)));
+  const minPxPerSecRef = useRef(minPxPerSec);
+  minPxPerSecRef.current = minPxPerSec;
+
+  const [fontCatalog, setFontCatalog] = useState({
+    bundledFamilies: CURATED_GOOGLE_FONT_FAMILIES,
+    systemFamilies: []
+  });
+  const [whisperStatus, setWhisperStatus] = useState(null);
+  const [audioBusy, setAudioBusy] = useState(false);
+  const [whisperAnalyzeProgress, setWhisperAnalyzeProgress] = useState(null);
+  const [audioMuted, setAudioMuted] = useState(false);
+  const [fullAudioPlaying, setFullAudioPlaying] = useState(false);
+  const [fullAudioTime, setFullAudioTime] = useState(0);
+  const [fullAudioDuration, setFullAudioDuration] = useState(0);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const fullAudioPlayingRef = useRef(false);
+  const isPlayingRef = useRef(true);
+  isPlayingRef.current = isPlaying;
+  const isLoopingRef = useRef(false);
+  isLoopingRef.current = isLooping;
+  const fullAudioTimeRef = useRef(0);
+  fullAudioTimeRef.current = fullAudioTime;
+  const restoredAudioTimeRef = useRef(null);
+  const [whisperDownloadPct, setWhisperDownloadPct] = useState(null);
+  const [movCodec, setMovCodec] = useState("prores_4444"); // "prores_4444" | "qtrle"
+  const [renderBusy, setRenderBusy] = useState(false);
+  const [renderProgress, setRenderProgress] = useState(null);
+  const [toastMsg, setToastMsg] = useState("");
+  const [isDraggingAudio, setIsDraggingAudio] = useState(false);
+  const [favorites, setFavorites] = useState(() => loadMotionFavorites());
+
+  const songsRef = useRef([]);
+  songsRef.current = songs;
+  const activeSongIdRef = useRef("");
+  activeSongIdRef.current = activeSongId;
+  const activeSlideIdxRef = useRef(0);
+  activeSlideIdxRef.current = activeSlideIdx;
+
+  function toggleFavorite(bucket, id) {
+    setFavorites((prev) => {
+      const list = Array.isArray(prev[bucket]) ? prev[bucket] : [];
+      const exists = list.includes(id);
+      const nextList = exists ? list.filter((x) => x !== id) : [...list, id];
+      const next = { ...prev, [bucket]: nextList };
+      try {
+        localStorage.setItem(MOTION_FAVORITES_STORAGE_KEY, JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+  }
+
+  const canvasRef = useRef(null);
+  const audioRef = useRef(null);
+  const rafRef = useRef(null);
+  const lastFrameTsRef = useRef(0);
+  const currentTimeRef = useRef(0);
+  const timeLabelRef = useRef(null);
+  const playheadRef = useRef(null);
+  const rulerRef = useRef(null);
+  const timelineScrollRef = useRef(null);
+  const pxPerSecRef = useRef(140);
+  pxPerSecRef.current = Math.max(minPxPerSec, pxPerSec);
+  const tapTimesRef = useRef([]);
+  const renderAbortRef = useRef(null);
+  const saveTimerRef = useRef(null);
+  const pendingSaveSongRef = useRef(null);
+  const replayTimerRef = useRef(null);
+  const dragStateRef = useRef(null);
+  const canvasDragRef = useRef(null);
+  const lineHitBoxesRef = useRef([]);
+  const [canvasGuide, setCanvasGuide] = useState({ active: false, snapX: false, snapY: false });
+
+  const COLOR_SWATCHES = ["#ffffff", "#facc15", "#38bdf8", "#fb923c", "#c084fc", "#f43f5e"];
+
+  const PREVIEW_W = 960;
+  const PREVIEW_H = 540;
+
+  function syncTimeDom(t, maxDur) {
+    currentTimeRef.current = t;
+    if (timeLabelRef.current) {
+      timeLabelRef.current.textContent = `${t.toFixed(2)}s / ${maxDur.toFixed(2)}s`;
+    }
+    if (playheadRef.current) {
+      playheadRef.current.style.left = `${Math.max(0, t * pxPerSecRef.current)}px`;
+    }
+  }
+
+  function handleRulerScrubStart(e) {
+    if (!activeSlide || !rulerRef.current) return;
+    e.preventDefault();
+    const rect = rulerRef.current.getBoundingClientRect();
+    const maxDur = Math.max(1.2, activeSlide.totalDurationSec || 4.5);
+    const wasPlaying = isPlayingRef.current;
+
+    if (fullAudioPlayingRef.current) {
+      fullAudioPlayingRef.current = false;
+      setFullAudioPlaying(false);
+    }
+    setIsPlaying(false);
+    try { audioRef.current?.pause?.(); } catch (_) {}
+
+    const applyClientX = (clientX) => {
+      const px = Math.max(0, clientX - rect.left);
+      const t = Math.max(0, Math.min(maxDur, px / Math.max(8, pxPerSecRef.current)));
+      seekTo(t);
+    };
+
+    applyClientX(e.clientX);
+
+    const onMove = (ev) => applyClientX(ev.clientX);
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      if (wasPlaying && currentTimeRef.current < maxDur - 0.05) {
+        setIsPlaying(true);
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function handleWorkAreaEndPointerDown(e) {
+    if (!activeSlide) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const origDur = Math.max(1.2, Number(activeSlide.totalDurationSec || 4.5));
+    const wasPlaying = isPlayingRef.current;
+
+    if (fullAudioPlayingRef.current) {
+      fullAudioPlayingRef.current = false;
+      setFullAudioPlaying(false);
+    }
+    setIsPlaying(false);
+    try { audioRef.current?.pause?.(); } catch (_) {}
+
+    const onMove = (ev) => {
+      const dx = ev.clientX - startX;
+      const deltaSec = dx / Math.max(8, pxPerSecRef.current);
+      const nextDur = Number(
+        Math.max(1.2, Math.min(30, Math.round((origDur + deltaSec) * 10) / 10)).toFixed(2)
+      );
+      if (timeLabelRef.current) {
+        timeLabelRef.current.textContent = `${Math.min(currentTimeRef.current, nextDur).toFixed(2)}s / ${nextDur.toFixed(2)}s`;
+      }
+      updateActiveSlide(
+        (s) => ({ ...s, totalDurationSec: nextDur }),
+        { autoReplay: false }
+      );
+    };
+
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      if (wasPlaying) {
+        const curSong = songsRef.current.find((s) => s.songId === activeSongIdRef.current);
+        const curSlide = curSong?.slides?.[activeSlideIdxRef.current];
+        const maxDur = Math.max(1.2, Number(curSlide?.totalDurationSec || 4.5));
+        if (currentTimeRef.current < maxDur - 0.05) {
+          setIsPlaying(true);
+        }
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function handleTimelineWheel(e) {
+    if (e.ctrlKey || e.altKey) {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.15 : 0.87;
+      const minZ = minPxPerSecRef.current;
+      setPxPerSec((prev) => Math.max(minZ, Math.min(360, Number((prev * factor).toFixed(2)))));
+      return;
+    }
+    if (timelineScrollRef.current) {
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (delta !== 0) {
+        e.preventDefault();
+        timelineScrollRef.current.scrollLeft += delta;
+      }
+    }
+  }
+
+  function seekTo(t, { redrawIfPaused = true } = {}) {
+    const curSong = songsRef.current.find((s) => s.songId === activeSongIdRef.current);
+    const curSlide = curSong?.slides?.[activeSlideIdxRef.current] || null;
+    const maxDur = Math.max(2, curSlide?.totalDurationSec || 4.5);
+    const clamped = Math.max(0, Math.min(maxDur, Number(t) || 0));
+    syncTimeDom(clamped, maxDur);
+    if (audioRef.current && curSong?.audioUrl) {
+      const targetAudioTime = Math.max(0, Number(curSlide?.audioStartSec || 0)) + clamped;
+      setFullAudioTime(targetAudioTime);
+      try {
+        if (Number.isFinite(targetAudioTime) && audioRef.current.readyState >= 1) {
+          audioRef.current.currentTime = targetAudioTime;
+        }
+      } catch (_) {}
+    }
+    if (redrawIfPaused && canvasRef.current) {
+      const boxes = [];
+      renderMotionFrame(
+        canvasRef.current.getContext("2d"),
+        curSlide,
+        clamped,
+        PREVIEW_W,
+        PREVIEW_H,
+        { isPreview: true, hitBoxes: boxes }
+      );
+      lineHitBoxesRef.current = boxes;
+    }
+  }
+
+  const api = window.electronAPI?.motionStudio;
+
+  function notify(msg) {
+    setToastMsg(msg);
+  }
+
+  useEffect(() => {
+    if (!toastMsg) return undefined;
+    const t = setTimeout(() => setToastMsg(""), 4500);
+    return () => clearTimeout(t);
+  }, [toastMsg]);
+
+  useEffect(() => {
+    if (!onBack) {
+      document.title = "Motion Lyric Studio — ProPresenter Lyric Animator";
+    }
+    ensureMotionFontsLoaded();
+
+    if (api) {
+      api.listSongs().then((list) => {
+        const items = list || [];
+        setSongs(items);
+        if (items.length > 0) {
+          const last = loadLastMotionSession();
+          const matched = items.find((s) => s.songId === last.songId) || items[0];
+          setActiveSongId(matched.songId);
+          const safeIdx = Math.min(Math.max(0, last.slideIdx), Math.max(0, (matched.slides?.length || 1) - 1));
+          setActiveSlideIdx(safeIdx);
+          if (matched.songId === last.songId && last.fullAudioTime !== null) {
+            restoredAudioTimeRef.current = last.fullAudioTime;
+            setFullAudioTime(last.fullAudioTime);
+          }
+        }
+      });
+      api.getFonts().then((cat) => {
+        if (cat) setFontCatalog(cat);
+      });
+      api.getWhisperStatus().then((st) => setWhisperStatus(st));
+    }
+
+    let unsubWhisperDl = null;
+    if (api?.onWhisperDownloadProgress) {
+      unsubWhisperDl = api.onWhisperDownloadProgress((prog) => {
+        if (prog && typeof prog.percent === "number") {
+          setWhisperDownloadPct(prog.percent);
+        }
+      });
+    }
+    let unsubWhisperAnalyze = null;
+    if (api?.onWhisperAnalyzeProgress) {
+      unsubWhisperAnalyze = api.onWhisperAnalyzeProgress((prog) => {
+        if (prog && typeof prog.percent === "number") {
+          setWhisperAnalyzeProgress(prog);
+        }
+      });
+    }
+
+    const flushPendingSave = () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (pendingSaveSongRef.current && api) {
+        const toSave = pendingSaveSongRef.current;
+        pendingSaveSongRef.current = null;
+        api.saveSong(toSave).catch(() => {});
+      }
+    };
+
+    window.addEventListener("beforeunload", flushPendingSave);
+    return () => {
+      if (typeof unsubWhisperDl === "function") unsubWhisperDl();
+      if (typeof unsubWhisperAnalyze === "function") unsubWhisperAnalyze();
+      try { audioRef.current?.pause?.(); } catch (_) {}
+      window.removeEventListener("beforeunload", flushPendingSave);
+      flushPendingSave();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeSongId) return;
+    try {
+      localStorage.setItem(
+        MOTION_SESSION_STORAGE_KEY,
+        JSON.stringify({
+          songId: activeSongId,
+          slideIdx: activeSlideIdx,
+          fullAudioTime: Number((fullAudioTimeRef.current || 0).toFixed(2))
+        })
+      );
+    } catch (_) {}
+  }, [activeSongId, activeSlideIdx, Math.floor(fullAudioTime)]);
+
+  const activeSong = useMemo(
+    () => songs.find((s) => s.songId === activeSongId) || null,
+    [songs, activeSongId]
+  );
+
+  const activeSlide = activeSong?.slides?.[activeSlideIdx] || null;
+  const hasActiveSlide = Boolean(activeSlide);
+
+  useEffect(() => {
+    const el = timelineScrollRef.current;
+    if (!el) return undefined;
+    const updateWidth = () => {
+      const w = el.clientWidth;
+      if (w > 0) setTrackViewportW(w);
+    };
+    updateWidth();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(updateWidth);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener("resize", updateWidth);
+    return () => window.removeEventListener("resize", updateWidth);
+  }, [hasActiveSlide]);
+
+  useEffect(() => {
+    setHasUnsavedChanges(false);
+    fullAudioPlayingRef.current = false;
+    setFullAudioPlaying(false);
+    setFullAudioDuration(Number(activeSong?.audioDurationSec || 0));
+    if (restoredAudioTimeRef.current !== null) {
+      const restored = restoredAudioTimeRef.current;
+      restoredAudioTimeRef.current = null;
+      fullAudioTimeRef.current = restored;
+      setFullAudioTime(restored);
+      return;
+    }
+    const initialSlideOffset = Math.max(0, Number(activeSlide?.audioStartSec || 0));
+    fullAudioTimeRef.current = initialSlideOffset;
+    setFullAudioTime(initialSlideOffset);
+  }, [activeSongId, activeSong?.audioUrl]);
+
+  // Keep full-song audio progress bar synced to the selected slide's start timestamp,
+  // and if this slide is still behind/stuck at the previous slide's timestamp, auto re-detect ONLY this slide!
+  useEffect(() => {
+    if (!activeSong?.audioUrl || !activeSlide) return;
+    if (fullAudioPlayingRef.current) return;
+
+    if (activeSlideIdx > 0) {
+      const prevSlide = activeSong.slides?.[activeSlideIdx - 1];
+      const prevStart = Number(prevSlide?.audioStartSec);
+      const curStart = Number(activeSlide.audioStartSec ?? 0);
+      if (Number.isFinite(prevStart) && curStart <= prevStart + 0.5) {
+        const minCurStart = prevStart + 0.8;
+        const fallbackCurStart = prevStart + Math.max(1.5, Number(prevSlide?.totalDurationSec || 4.0));
+        const nextSlide = activeSong.slides?.[activeSlideIdx + 1];
+        const maxCurEnd =
+          nextSlide && Number(nextSlide.audioStartSec ?? 0) > minCurStart + 1.5
+            ? Number(nextSlide.audioStartSec)
+            : null;
+        const updatedCur = realignSingleSlideAfterTime(
+          activeSlide,
+          activeSong.whisperWords || [],
+          minCurStart,
+          activeSong.bpm || 80,
+          maxCurEnd,
+          fallbackCurStart
+        );
+        const nextSlides = activeSong.slides.map((s, idx) =>
+          idx === activeSlideIdx ? updatedCur : s
+        );
+        persistSong({ ...activeSong, slides: nextSlides }, { immediate: true });
+        fullAudioTimeRef.current = updatedCur.audioStartSec;
+        setFullAudioTime(updatedCur.audioStartSec);
+        if (audioRef.current && audioRef.current.readyState >= 1) {
+          try {
+            audioRef.current.currentTime = updatedCur.audioStartSec;
+          } catch (_) {}
+        }
+        return;
+      }
+    }
+
+    const slideStart = Math.max(0, Number(activeSlide.audioStartSec || 0));
+    fullAudioTimeRef.current = slideStart;
+    setFullAudioTime(slideStart);
+    if (audioRef.current && audioRef.current.readyState >= 1) {
+      try {
+        audioRef.current.currentTime = slideStart;
+      } catch (_) {}
+    }
+  }, [activeSlideIdx, activeSlide?.audioStartSec, activeSong?.audioUrl]);
+
+  // Keep canvas rendered at locked 60fps outside React's render cycle (zero setState during playback!)
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const maxDur = Math.max(2, activeSlide?.totalDurationSec || 4.5);
+
+    const draw = (t) => {
+      const boxes = [];
+      renderMotionFrame(ctx, activeSlide, t, PREVIEW_W, PREVIEW_H, {
+        isPreview: true,
+        hitBoxes: boxes
+      });
+      lineHitBoxesRef.current = boxes;
+    };
+
+    const audioEl = audioRef.current;
+    const hasAudio = Boolean(activeSong?.audioUrl && audioEl);
+    const slideAudioStart = Math.max(0, Number(activeSlide?.audioStartSec || 0));
+
+    const startAudioAt = (slideTimeSec) => {
+      if (!hasAudio) return;
+      try {
+        audioEl.muted = audioMuted;
+        const targetTime = slideAudioStart + Math.max(0, slideTimeSec);
+        if (audioEl.readyState >= 1 && Math.abs((audioEl.currentTime || 0) - targetTime) > 0.14) {
+          audioEl.currentTime = targetTime;
+        }
+        if (!audioMuted) {
+          const p = audioEl.play();
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } else {
+          audioEl.pause();
+        }
+      } catch (_) {}
+    };
+
+    if (!isPlaying || !activeSlide) {
+      if (audioEl && !fullAudioPlayingRef.current) {
+        try { audioEl.pause(); } catch (_) {}
+      }
+      const frozen = Math.min(maxDur, currentTimeRef.current);
+      syncTimeDom(frozen, maxDur);
+      draw(frozen);
+      return;
+    }
+
+    if (fullAudioPlayingRef.current) {
+      fullAudioPlayingRef.current = false;
+      setFullAudioPlaying(false);
+    }
+    startAudioAt(currentTimeRef.current);
+    lastFrameTsRef.current = performance.now();
+
+    const tick = (now) => {
+      const dt = Math.min(0.05, (now - lastFrameTsRef.current) / 1000);
+      lastFrameTsRef.current = now;
+      let nextTime = currentTimeRef.current + dt;
+      if (nextTime > maxDur) {
+        if (isLooping) {
+          nextTime = 0;
+          startAudioAt(0);
+        } else {
+          nextTime = maxDur;
+          syncTimeDom(nextTime, maxDur);
+          draw(nextTime);
+          if (audioEl && !fullAudioPlayingRef.current) {
+            try { audioEl.pause(); } catch (_) {}
+          }
+          setIsPlaying(false);
+          return;
+        }
+      }
+      syncTimeDom(nextTime, maxDur);
+      draw(nextTime);
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (audioEl && !fullAudioPlayingRef.current) {
+        try { audioEl.pause(); } catch (_) {}
+      }
+    };
+  }, [isPlaying, isLooping, activeSlide, activeSong?.audioUrl, audioMuted]);
+
+  // Global Spacebar shortcut for instant Play / Pause inside Motion Studio
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.code !== "Space" && e.key !== " ") return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = String(e.target?.tagName || "").toLowerCase();
+      const inputType = String(e.target?.type || "").toLowerCase();
+      if (
+        tag === "textarea" ||
+        tag === "select" ||
+        e.target?.isContentEditable ||
+        (tag === "input" && !["range", "checkbox", "radio", "button"].includes(inputType))
+      ) {
+        return;
+      }
+      e.preventDefault();
+
+      if (fullAudioPlayingRef.current) {
+        handleToggleFullAudio();
+        return;
+      }
+
+      const curSong = songsRef.current.find((s) => s.songId === activeSongIdRef.current);
+      const curSlide = curSong?.slides?.[activeSlideIdxRef.current] || null;
+      if (!curSlide) return;
+
+      const maxDur = Math.max(1.2, curSlide.totalDurationSec || 4.5);
+      if (!isPlayingRef.current && currentTimeRef.current >= maxDur - 0.05) {
+        seekTo(0);
+      }
+      setIsPlaying((p) => !p);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  function persistSong(updatedSong, { immediate = false } = {}) {
+    setSongs((prev) => {
+      const exists = prev.some((s) => s.songId === updatedSong.songId);
+      if (!exists) return [updatedSong, ...prev];
+      return prev.map((s) => (s.songId === updatedSong.songId ? updatedSong : s));
+    });
+    if (!api) return Promise.resolve(updatedSong);
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (immediate) {
+      pendingSaveSongRef.current = null;
+      setHasUnsavedChanges(false);
+      return api.saveSong(updatedSong);
+    }
+    setHasUnsavedChanges(true);
+    pendingSaveSongRef.current = updatedSong;
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      const toSave = pendingSaveSongRef.current;
+      pendingSaveSongRef.current = null;
+      if (toSave) {
+        api.saveSong(toSave).then(() => setHasUnsavedChanges(false)).catch(() => {});
+      }
+    }, 220);
+    return Promise.resolve(updatedSong);
+  }
+
+  async function handleSaveSongExplicit() {
+    const curSongId = activeSongIdRef.current;
+    const latestSong = songsRef.current.find((s) => s.songId === curSongId);
+    if (!latestSong) return;
+
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    pendingSaveSongRef.current = null;
+
+    try {
+      if (api?.saveSong) {
+        await api.saveSong(latestSong);
+      }
+      localStorage.setItem(
+        MOTION_SESSION_STORAGE_KEY,
+        JSON.stringify({
+          songId: curSongId,
+          slideIdx: activeSlideIdxRef.current,
+          fullAudioTime: Number((fullAudioTimeRef.current || 0).toFixed(2))
+        })
+      );
+      setHasUnsavedChanges(false);
+      notify(`✅ "${latestSong.title}" berhasil disimpan permanen!`);
+    } catch (err) {
+      notify(err?.message || "Gagal menyimpan proyek lagu.");
+    }
+  }
+
+  function scheduleAutoReplay() {
+    if (replayTimerRef.current) {
+      clearTimeout(replayTimerRef.current);
+    }
+    replayTimerRef.current = setTimeout(() => {
+      replayTimerRef.current = null;
+      currentTimeRef.current = 0;
+      setIsPlaying(true);
+    }, 180);
+  }
+
+  function updateActiveSlide(mutator, { autoReplay = false } = {}) {
+    const curSongId = activeSongIdRef.current;
+    const curSlideIdx = activeSlideIdxRef.current;
+    const currentSong = songsRef.current.find((s) => s.songId === curSongId);
+    if (!currentSong || !currentSong.slides?.[curSlideIdx]) return;
+    const nextSlides = currentSong.slides.map((s, idx) => {
+      if (idx !== curSlideIdx) return s;
+      const mutated = mutator(s);
+      const newHash = computeSlideSpecHash(mutated);
+      const isStale =
+        mutated.renderState?.status === "rendered" &&
+        mutated.renderState?.renderedSpecHash &&
+        mutated.renderState.renderedSpecHash !== newHash;
+      return {
+        ...mutated,
+        renderState: {
+          ...mutated.renderState,
+          status: isStale ? "stale" : mutated.renderState?.status || "draft"
+        }
+      };
+    });
+    persistSong({ ...currentSong, slides: nextSlides });
+    if (autoReplay && !dragStateRef.current) {
+      scheduleAutoReplay();
+    }
+  }
+
+  const selectedPhrase =
+    selectedPhraseIdx !== null && activeSlide?.phrases?.[selectedPhraseIdx]
+      ? activeSlide.phrases[selectedPhraseIdx]
+      : null;
+  const isEditingIndependentLine = Boolean(selectedPhrase && selectedPhrase.independent);
+  const effectiveTypo = useMemo(() => {
+    if (!activeSlide) return null;
+    if (isEditingIndependentLine && selectedPhrase?.styleOverride) {
+      return { ...activeSlide.typography, ...selectedPhrase.styleOverride };
+    }
+    return activeSlide.typography;
+  }, [activeSlide, isEditingIndependentLine, selectedPhrase]);
+
+  const effectiveAnim = useMemo(() => {
+    if (!activeSlide) return null;
+    const base = activeSlide.animation || {};
+    if (isEditingIndependentLine && selectedPhrase?.styleOverride) {
+      const ov = selectedPhrase.styleOverride;
+      return {
+        ...base,
+        entranceType: ov.entranceType || base.entranceType,
+        unit: ov.unit || base.unit,
+        easing: ov.easing || base.easing
+      };
+    }
+    return base;
+  }, [activeSlide, isEditingIndependentLine, selectedPhrase]);
+
+  const effectiveEffects = useMemo(() => {
+    if (!activeSlide) return null;
+    const base = activeSlide.effects || {};
+    if (isEditingIndependentLine && selectedPhrase?.styleOverride?.effects) {
+      return { ...base, ...selectedPhrase.styleOverride.effects };
+    }
+    return base;
+  }, [activeSlide, isEditingIndependentLine, selectedPhrase]);
+
+  function updateTargetAnimation(patch, opts = { autoReplay: true }) {
+    if (isEditingIndependentLine && selectedPhraseIdx !== null) {
+      updateActiveSlide(
+        (s) => ({
+          ...s,
+          phrases: s.phrases.map((ph, idx) =>
+            idx !== selectedPhraseIdx
+              ? ph
+              : {
+                  ...ph,
+                  styleOverride: { ...(ph.styleOverride || {}), ...patch }
+                }
+          )
+        }),
+        opts
+      );
+    } else {
+      updateActiveSlide(
+        (s) => ({
+          ...s,
+          animation: { ...s.animation, ...patch }
+        }),
+        opts
+      );
+    }
+  }
+
+  function updateTargetEffects(patch) {
+    if (isEditingIndependentLine && selectedPhraseIdx !== null) {
+      updateActiveSlide(
+        (s) => ({
+          ...s,
+          phrases: s.phrases.map((ph, idx) =>
+            idx !== selectedPhraseIdx
+              ? ph
+              : {
+                  ...ph,
+                  styleOverride: {
+                    ...(ph.styleOverride || {}),
+                    effects: { ...(ph.styleOverride?.effects || {}), ...patch }
+                  }
+                }
+          )
+        }),
+        { autoReplay: false }
+      );
+    } else {
+      updateActiveSlide(
+        (s) => ({
+          ...s,
+          effects: { ...s.effects, ...patch }
+        }),
+        { autoReplay: false }
+      );
+    }
+  }
+
+  function updateTargetTypography(patch) {
+    if (isEditingIndependentLine && selectedPhraseIdx !== null) {
+      updateActiveSlide((s) => ({
+        ...s,
+        phrases: s.phrases.map((ph, idx) =>
+          idx !== selectedPhraseIdx
+            ? ph
+            : {
+                ...ph,
+                styleOverride: { ...(ph.styleOverride || {}), ...patch }
+              }
+        )
+      }));
+    } else {
+      updateActiveSlide((s) => ({
+        ...s,
+        typography: { ...s.typography, ...patch }
+      }));
+    }
+  }
+
+  function pickPhraseIdxAtPoint(x1920, y1080) {
+    const boxes = lineHitBoxesRef.current || [];
+    if (boxes.length === 0) return selectedPhraseIdx ?? 0;
+    // First check exact hit-box match
+    for (let i = boxes.length - 1; i >= 0; i--) {
+      const b = boxes[i];
+      if (
+        x1920 >= b.x - 24 &&
+        x1920 <= b.x + b.width + 24 &&
+        y1080 >= b.y - 16 &&
+        y1080 <= b.y + b.height + 16
+      ) {
+        return b.phraseIdx;
+      }
+    }
+    // Otherwise pick nearest line vertically
+    let bestIdx = boxes[0].phraseIdx;
+    let bestDist = Infinity;
+    for (const b of boxes) {
+      const d = Math.abs(y1080 - b.centerY);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = b.phraseIdx;
+      }
+    }
+    return bestIdx;
+  }
+
+  function handleCanvasPointerDown(e) {
+    if (!activeSlide || !canvasRef.current) return;
+    if (e.button !== 0) return;
+    const phrases = activeSlide.phrases || [];
+    if (phrases.length === 0) return;
+
+    e.preventDefault();
+    const rect = canvasRef.current.getBoundingClientRect();
+    const scaleXTo1920 = 1920 / Math.max(1, rect.width);
+    const scaleYTo1080 = 1080 / Math.max(1, rect.height);
+    const clickX1920 = (e.clientX - rect.left) * scaleXTo1920;
+    const clickY1080 = (e.clientY - rect.top) * scaleYTo1080;
+
+    const targetPhraseIdx = pickPhraseIdxAtPoint(clickX1920, clickY1080);
+    const targetPhrase = phrases[targetPhraseIdx];
+    if (!targetPhrase) return;
+
+    setSelectedPhraseIdx(targetPhraseIdx);
+    const origX = Number(targetPhrase.offsetX ?? targetPhrase.styleOverride?.offsetX ?? 0);
+    const origY = Number(targetPhrase.offsetY ?? targetPhrase.styleOverride?.offsetY ?? 0);
+
+    canvasDragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      origX,
+      origY,
+      scaleXTo1920,
+      scaleYTo1080,
+      phraseIdx: targetPhraseIdx
+    };
+    setCanvasGuide({ active: true, snapX: origX === 0, snapY: origY === 0 });
+
+    const onMove = (ev) => {
+      const st = canvasDragRef.current;
+      if (!st) return;
+      let nextX = Math.round(st.origX + (ev.clientX - st.startX) * st.scaleXTo1920);
+      let nextY = Math.round(st.origY + (ev.clientY - st.startY) * st.scaleYTo1080);
+
+      const snapX = Math.abs(nextX) <= 14;
+      const snapY = Math.abs(nextY) <= 14;
+      if (snapX) nextX = 0;
+      if (snapY) nextY = 0;
+
+      nextX = Math.max(-720, Math.min(720, nextX));
+      nextY = Math.max(-420, Math.min(420, nextY));
+      setCanvasGuide({ active: true, snapX, snapY });
+
+      updateActiveSlide(
+        (s) => ({
+          ...s,
+          phrases: s.phrases.map((ph, idx) =>
+            idx !== st.phraseIdx
+              ? ph
+              : {
+                  ...ph,
+                  offsetX: nextX,
+                  offsetY: nextY,
+                  styleOverride: { ...(ph.styleOverride || {}), offsetX: nextX, offsetY: nextY }
+                }
+          )
+        }),
+        { autoReplay: false }
+      );
+    };
+
+    const onUp = () => {
+      canvasDragRef.current = null;
+      setCanvasGuide({ active: false, snapX: false, snapY: false });
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function handleResetPosition(e) {
+    if (!activeSlide || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const clickX1920 = (e.clientX - rect.left) * (1920 / Math.max(1, rect.width));
+    const clickY1080 = (e.clientY - rect.top) * (1080 / Math.max(1, rect.height));
+    const targetPhraseIdx = pickPhraseIdxAtPoint(clickX1920, clickY1080);
+
+    updateActiveSlide(
+      (s) => ({
+        ...s,
+        phrases: s.phrases.map((ph, idx) =>
+          idx !== targetPhraseIdx
+            ? ph
+            : {
+                ...ph,
+                offsetX: 0,
+                offsetY: 0,
+                styleOverride: { ...(ph.styleOverride || {}), offsetX: 0, offsetY: 0 }
+              }
+        )
+      }),
+      { autoReplay: false }
+    );
+  }
+
+  function togglePhraseIndependent(pIdx) {
+    updateActiveSlide((s) => ({
+      ...s,
+      phrases: s.phrases.map((ph, idx) => {
+        if (idx !== pIdx) return ph;
+        const nextIndep = !ph.independent;
+        return {
+          ...ph,
+          independent: nextIndep,
+          styleOverride: nextIndep ? { ...(ph.styleOverride || {}) } : {}
+        };
+      })
+    }));
+    setSelectedPhraseIdx(pIdx);
+  }
+
+  function rescalePhraseWords(words, newStart, newDur) {
+    const list = words || [];
+    if (list.length === 0) return list;
+    const step = list.length > 1 ? (newDur * 0.58) / (list.length - 1) : 0;
+    const wordAnimDur = Math.max(0.18, Math.min(newDur, list.length === 1 ? newDur : newDur * 0.48));
+    return list.map((w, i) => ({
+      ...w,
+      startTime: Number((newStart + i * step).toFixed(2)),
+      duration: Number(wordAnimDur.toFixed(2))
+    }));
+  }
+
+  function computeEndOfLastLine(phrases) {
+    let maxEnd = 1.2;
+    for (const p of phrases || []) {
+      const end = (p.startTime ?? 0) + (p.duration ?? 1.0);
+      if (end > maxEnd) maxEnd = end;
+    }
+    return Number((maxEnd + 0.3).toFixed(2));
+  }
+
+  function handleLineBarPointerDown(e, phraseIdx, dragType) {
+    if (!activeSlide) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const phrase = activeSlide.phrases[phraseIdx];
+    if (!phrase) return;
+
+    // Pause audio & playhead briefly while dragging; resume cleanly from red playhead on release
+    const wasPlaying = isPlayingRef.current;
+    if (fullAudioPlayingRef.current) {
+      fullAudioPlayingRef.current = false;
+      setFullAudioPlaying(false);
+    }
+    setIsPlaying(false);
+    try { audioRef.current?.pause?.(); } catch (_) {}
+
+    setSelectedPhraseIdx(phraseIdx);
+    dragStateRef.current = {
+      phraseIdx,
+      dragType, // "move" | "resize-left" | "resize-right"
+      startX: e.clientX,
+      origStart: phrase.startTime ?? 0,
+      origDur: phrase.duration ?? 1.2
+    };
+
+    const onMove = (ev) => {
+      const st = dragStateRef.current;
+      if (!st) return;
+      const dx = ev.clientX - st.startX;
+      const deltaSec = dx / Math.max(8, pxPerSecRef.current);
+
+      updateActiveSlide(
+        (s) => {
+          const nextPhrases = s.phrases.map((ph, idx) => {
+            if (idx !== st.phraseIdx) return ph;
+            if (st.dragType === "move") {
+              const nextStart = Number(Math.max(0.05, st.origStart + deltaSec).toFixed(2));
+              return {
+                ...ph,
+                startTime: nextStart,
+                words: rescalePhraseWords(ph.words, nextStart, ph.duration ?? st.origDur)
+              };
+            }
+            if (st.dragType === "resize-left") {
+              const origEnd = st.origStart + st.origDur;
+              const nextStart = Number(Math.max(0.05, Math.min(origEnd - 0.25, st.origStart + deltaSec)).toFixed(2));
+              const nextDur = Number(Math.max(0.25, origEnd - nextStart).toFixed(2));
+              return {
+                ...ph,
+                startTime: nextStart,
+                duration: nextDur,
+                words: rescalePhraseWords(ph.words, nextStart, nextDur)
+              };
+            }
+            // resize-right: bar length = 1x animation duration
+            const nextDur = Number(Math.max(0.25, Math.min(30, st.origDur + deltaSec)).toFixed(2));
+            return {
+              ...ph,
+              duration: nextDur,
+              words: rescalePhraseWords(ph.words, ph.startTime ?? st.origStart, nextDur)
+            };
+          });
+          // Keep user's chosen Work Area duration; only expand if a bar is pushed past it (up to 30s)
+          const minNeeded = computeEndOfLastLine(nextPhrases);
+          const nextTotalDur = Math.min(30, Math.max(Number(s.totalDurationSec || 4.5), minNeeded));
+          return { ...s, phrases: nextPhrases, totalDurationSec: nextTotalDur };
+        },
+        { autoReplay: false }
+      );
+    };
+
+    const onUp = () => {
+      dragStateRef.current = null;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      // Do NOT reset red playhead to 0; keep exact position and resume if previously playing
+      if (wasPlaying) {
+        const curSong = songsRef.current.find((s) => s.songId === activeSongIdRef.current);
+        const curSlide = curSong?.slides?.[activeSlideIdxRef.current];
+        const maxDur = Math.max(1.2, Number(curSlide?.totalDurationSec || 4.5));
+        if (currentTimeRef.current < maxDur - 0.05) {
+          setIsPlaying(true);
+        }
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  async function handleImportFromProPresenter() {
+    try {
+      const pres = await fetchActivePresentationFromProPresenter();
+      if (!pres.slides.length) {
+        notify("Presentasi aktif di ProPresenter tidak memiliki slide teks.");
+        return;
+      }
+
+      const existing = songs.find(
+        (s) =>
+          (pres.presentationUuid && s.presentationUuid === pres.presentationUuid) ||
+          s.title.toLowerCase() === pres.title.toLowerCase()
+      );
+
+      if (existing) {
+        // Smart sync: preserve existing choreography for unchanged slides, mark edited slides stale
+        const syncedSlides = pres.slides.map((pSlide, idx) => {
+          const prevSlide =
+            existing.slides.find((s) => pSlide.uuid && s.slideUuid === pSlide.uuid) ||
+            existing.slides[idx];
+          const newTextHash = computeTextHash(pSlide.text);
+          if (prevSlide && prevSlide.textHash === newTextHash) {
+            return { ...prevSlide, index: idx, groupName: pSlide.groupName, label: pSlide.label };
+          }
+          const regen = generateSlideChoreography(
+            { ...pSlide, index: idx },
+            existing.stylePackId || "worship-cinema-glow",
+            { bpm: existing.bpm || 80 }
+          );
+          return {
+            ...regen,
+            renderState: {
+              ...regen.renderState,
+              status: prevSlide?.renderState?.status === "rendered" ? "stale" : "draft"
+            }
+          };
+        });
+        const updated = { ...existing, title: pres.title, slides: syncedSlides };
+        await persistSong(updated);
+        setActiveSongId(updated.songId);
+        setActiveSlideIdx(0);
+        notify(`Sinkronisasi "${pres.title}" selesai (${syncedSlides.length} slide).`);
+        return;
+      }
+
+      const defaultPack = "worship-cinema-glow";
+      const generatedSlides = generateSongChoreography(pres.slides, defaultPack);
+      const newSong = {
+        songId: pres.presentationUuid || `song-${Date.now()}`,
+        presentationUuid: pres.presentationUuid,
+        title: pres.title,
+        stylePackId: defaultPack,
+        bpm: 80,
+        slides: generatedSlides
+      };
+      await persistSong(newSong);
+      setActiveSongId(newSong.songId);
+      setActiveSlideIdx(0);
+      seekTo(0);
+      setIsPlaying(true);
+      notify(`Lagu "${pres.title}" terdaftar & otomatis di-generate (${generatedSlides.length} slide)!`);
+    } catch (err) {
+      notify(err?.message || "Gagal mengambil lagu dari ProPresenter.");
+    }
+  }
+
+  async function handleCreateDemoSong() {
+    const packId = "worship-cinema-glow";
+    const generatedSlides = generateSongChoreography(DEMO_SLIDES, packId);
+    const newSong = {
+      songId: `demo-${Date.now()}`,
+      presentationUuid: "",
+      title: `Demo Ibadah (${new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })})`,
+      stylePackId: packId,
+      bpm: 80,
+      slides: generatedSlides
+    };
+    await persistSong(newSong);
+    setActiveSongId(newSong.songId);
+    setActiveSlideIdx(0);
+    seekTo(0);
+    setIsPlaying(true);
+    notify("Lagu demo dibuat! Silakan coba ganti Style Pack, Re-roll, atau atur properti di panel kanan.");
+  }
+
+  async function handleDeleteSong(songId) {
+    if (!api) {
+      setSongs((prev) => prev.filter((s) => s.songId !== songId));
+      return;
+    }
+    await api.deleteSong(songId);
+    setSongs((prev) => {
+      const next = prev.filter((s) => s.songId !== songId);
+      if (activeSongId === songId) {
+        setActiveSongId(next[0]?.songId || "");
+        setActiveSlideIdx(0);
+      }
+      return next;
+    });
+    notify("Lagu & seluruh file render lamanya berhasil dihapus bersih.");
+  }
+
+  function handleApplyPackToSong(packId) {
+    if (!activeSong) return;
+    const regenerated = generateSongChoreography(activeSong.slides, packId, {
+      bpm: activeSong.bpm
+    }).map((s, idx) => ({
+      ...s,
+      renderState: {
+        ...activeSong.slides[idx]?.renderState,
+        status: activeSong.slides[idx]?.renderState?.status === "rendered" ? "stale" : "draft"
+      }
+    }));
+    persistSong({ ...activeSong, stylePackId: packId, slides: regenerated });
+    seekTo(0);
+    setIsPlaying(true);
+  }
+
+  async function handleApplyActiveSlideSettingsToAll() {
+    const curSongId = activeSongIdRef.current;
+    const curSlideIdx = activeSlideIdxRef.current;
+    const currentSong = songsRef.current.find((s) => s.songId === curSongId);
+    const sourceSlide = currentSong?.slides?.[curSlideIdx];
+    if (!currentSong || !sourceSlide || (currentSong.slides?.length || 0) <= 1) return;
+
+    const nextSlides = currentSong.slides.map((s, idx) => {
+      if (idx === curSlideIdx) return s;
+      const merged = {
+        ...s,
+        stylePackId: sourceSlide.stylePackId || s.stylePackId,
+        layoutMode: sourceSlide.layoutMode || s.layoutMode,
+        typography: { ...(sourceSlide.typography || {}) },
+        transform: { ...(sourceSlide.transform || { offsetX: 0, offsetY: 0, rotation: 0 }) },
+        animation: { ...(sourceSlide.animation || {}) },
+        effects: { ...(sourceSlide.effects || {}) },
+        idle: { ...(sourceSlide.idle || { type: "none", intensity: 0 }) },
+        // Keep each slide's lyrics, hero words, and Whisper/manual timings intact,
+        // while clearing independent per-line overrides so all slides match the source style cleanly.
+        phrases: (s.phrases || []).map((ph) => ({
+          ...ph,
+          independent: false,
+          styleOverride: {}
+        }))
+      };
+      const newHash = computeSlideSpecHash(merged);
+      const isStale =
+        merged.renderState?.status === "rendered" &&
+        merged.renderState?.renderedSpecHash &&
+        merged.renderState.renderedSpecHash !== newHash;
+      return {
+        ...merged,
+        renderState: {
+          ...merged.renderState,
+          status: isStale ? "stale" : merged.renderState?.status || "draft"
+        }
+      };
+    });
+
+    await persistSong({ ...currentSong, slides: nextSlides }, { immediate: true });
+    notify(`Pengaturan Slide #${curSlideIdx + 1} berhasil diterapkan ke semua ${nextSlides.length} slide!`);
+  }
+
+  function handleResetSlide() {
+    if (!activeSlide) return;
+    setSelectedPhraseIdx(null);
+    updateActiveSlide((s) => {
+      const fresh = generateSlideChoreography(
+        {
+          slideId: s.slideId,
+          slideUuid: s.slideUuid,
+          index: s.index,
+          groupName: s.groupName,
+          label: s.label,
+          text: s.text
+        },
+        activeSong?.stylePackId || s.stylePackId || "worship-cinema-glow",
+        {
+          bpm: activeSong?.bpm || 80,
+          allowVariation: false
+        }
+      );
+      return { ...fresh, renderState: s.renderState };
+    });
+    seekTo(0);
+    setIsPlaying(true);
+    notify("Pengaturan slide dikembalikan ke setelan awal.");
+  }
+
+  function handleRerollSlide() {
+    if (!activeSlide) return;
+    const newSeed = Math.floor(Math.random() * 999999);
+    updateActiveSlide((s) => {
+      const regen = generateSlideChoreography(s, s.stylePackId, {
+        bpm: s.bpm,
+        seed: newSeed,
+        allowVariation: true
+      });
+      return { ...regen, renderState: s.renderState };
+    });
+    seekTo(0);
+    setIsPlaying(true);
+  }
+
+  function handleRerollSong() {
+    if (!activeSong) return;
+    const baseSeed = Math.floor(Math.random() * 999999);
+    const regenerated = generateSongChoreography(activeSong.slides, activeSong.stylePackId, {
+      bpm: activeSong.bpm,
+      seed: baseSeed
+    }).map((s, idx) => ({
+      ...s,
+      renderState: {
+        ...activeSong.slides[idx]?.renderState,
+        status: activeSong.slides[idx]?.renderState?.status === "rendered" ? "stale" : "draft"
+      }
+    }));
+    persistSong({ ...activeSong, slides: regenerated });
+    seekTo(0);
+    setIsPlaying(true);
+    notify("Semua slide di-generate ulang dengan variasi baru!");
+  }
+
+  function handleTapTempo() {
+    const now = performance.now();
+    const arr = tapTimesRef.current.filter((t) => now - t < 3500);
+    arr.push(now);
+    tapTimesRef.current = arr;
+    if (arr.length >= 2) {
+      const intervals = [];
+      for (let i = 1; i < arr.length; i++) intervals.push(arr[i] - arr[i - 1]);
+      const avgMs = intervals.reduce((a, b) => a + b, 0) / intervals.length;
+      const bpm = Math.max(50, Math.min(180, Math.round(60000 / avgMs)));
+      updateActiveSlide((s) => {
+        const rebuilt = buildSlidePhrases(s.text, {
+          section: classifySongSection(s.groupName),
+          bpm,
+          phraseMode: s.phraseMode,
+          staggerSec: s.animation?.staggerSec
+        });
+        return { ...s, bpm, phrases: rebuilt.phrases, totalDurationSec: rebuilt.totalDurationSec };
+      });
+    }
+  }
+
+  function openMultiExportModal() {
+    const initialIds = activeSong?.songId
+      ? [activeSong.songId]
+      : songs.slice(0, 1).map((s) => s.songId);
+    setExportSelectedIds(initialIds);
+    setExportPackName("Paket_Ibadah");
+    setExportModalOpen(true);
+  }
+
+  async function handleExportPack({ all = false, customSongIds = null, customPackName = "" } = {}) {
+    if (!api?.exportPack) return;
+    const songIds = Array.isArray(customSongIds)
+      ? customSongIds.filter(Boolean)
+      : all
+      ? songs.map((s) => s.songId)
+      : activeSong
+      ? [activeSong.songId]
+      : [];
+    if (songIds.length === 0) {
+      notify("Pilih minimal 1 lagu untuk di-export.");
+      return;
+    }
+    const packName =
+      String(customPackName || "").trim() ||
+      (songIds.length === 1
+        ? songs.find((s) => s.songId === songIds[0])?.title || activeSong?.title || "Lagu"
+        : `Paket_Ibadah_${songIds.length}_Lagu`);
+    try {
+      const res = await api.exportPack({ songIds, packName });
+      if (res?.canceled) return;
+      if (!res?.ok) {
+        notify(res?.error || "Gagal meng-export paket lagu.");
+        return;
+      }
+      setExportModalOpen(false);
+      notify(
+        `📦 Paket tersimpan (${res.songCount} lagu, ${res.slideCount} slide)! Tinggal drag & drop file .lyricpack ini ke laptop lain.`
+      );
+    } catch (err) {
+      notify(err?.message || "Gagal meng-export paket lagu.");
+    }
+  }
+
+  async function handleImportPack() {
+    if (!api?.importPackDialog) return;
+    try {
+      const res = await api.importPackDialog();
+      if (res?.canceled) return;
+      if (!res?.ok) {
+        notify(res?.error || "Gagal meng-import paket lagu.");
+        return;
+      }
+      const list = await api.listSongs();
+      setSongs(Array.isArray(list) ? list : []);
+      const firstId = res.songs?.[0]?.songId;
+      if (firstId) {
+        setActiveSongId(firstId);
+        setActiveSlideIdx(0);
+      }
+      notify(
+        `📥 Berhasil import ${res.importedCount} lagu (${res.totalSlides} slide)! Nyalakan tombol Motion di layar utama untuk langsung tampil.`
+      );
+    } catch (err) {
+      notify(err?.message || "Gagal meng-import paket lagu.");
+    }
+  }
+
+  async function handleRenderSlides({ onlyCurrent = false, includeMov = true } = {}) {
+    if (!activeSong || renderBusy) return;
+    const targetSongId = activeSong.songId;
+    const targetSongTitle = activeSong.title;
+
+    const indices = onlyCurrent
+      ? [activeSlideIdx]
+      : activeSong.slides.map((_, idx) => idx);
+
+    setRenderBusy(true);
+    const ac = new AbortController();
+    renderAbortRef.current = ac;
+
+    let updatedSlides = [...activeSong.slides];
+    let renderedCount = 0;
+    let cleanedCount = 0;
+    let lastMovPath = "";
+
+    try {
+      for (let i = 0; i < indices.length; i++) {
+        const idx = indices[i];
+        const slide = updatedSlides[idx];
+        const movFileBaseName = formatSlideMovFileBaseName(slide, updatedSlides, idx);
+
+        setRenderProgress({
+          label: includeMov
+            ? `Rendering ${movFileBaseName}.mov (${i + 1}/${indices.length})...`
+            : `Menyimpan lagu: ${movFileBaseName} (${i + 1}/${indices.length})...`,
+          percent: 0
+        });
+
+        const res = await renderSlideToVideo({
+          songId: targetSongId,
+          songTitle: targetSongTitle,
+          slideSpec: slide,
+          movFileBaseName,
+          previousMovPath: slide.renderState?.movPath || "",
+          width: 1920,
+          height: 1080,
+          fps: slide.fps || 30,
+          renderWebm: true,
+          renderMov: includeMov,
+          movCodec,
+          signal: ac.signal,
+          onProgress: (p) => {
+            setRenderProgress({
+              label: includeMov
+                ? `Rendering ${movFileBaseName}.mov (${p.frame}/${p.totalFrames} frame)`
+                : `Menyimpan lagu: ${movFileBaseName} (${p.frame}/${p.totalFrames} frame)`,
+              percent: p.percent
+            });
+          }
+        });
+
+        if (!res.ok) {
+          notify(res.error || "Render berhenti.");
+          break;
+        }
+
+        renderedCount++;
+        cleanedCount += res.cleanedOldFiles || 0;
+        if (res.movPath) lastMovPath = res.movPath;
+        updatedSlides[idx] = {
+          ...slide,
+          renderState: {
+            status: "rendered",
+            webmPath: res.webmPath,
+            movPath: res.movPath || slide.renderState?.movPath || "",
+            renderedSpecHash: res.specHash,
+            renderedAt: Date.now(),
+            error: ""
+          }
+        };
+      }
+
+      // Only persist if the song still exists (do not resurrect deleted songs!)
+      const latestSong = songsRef.current.find((s) => s.songId === targetSongId);
+      if (latestSong && renderedCount > 0) {
+        const mergedSlides = latestSong.slides.map((s, idx) =>
+          updatedSlides[idx]?.renderState?.status === "rendered"
+            ? { ...s, renderState: updatedSlides[idx].renderState }
+            : s
+        );
+        await persistSong({ ...latestSong, slides: mergedSlides }, { immediate: true });
+      }
+      if (renderedCount > 0) {
+        if (!includeMov) {
+          notify(
+            `✅ Simpan Lagu selesai! ${renderedCount} slide tersimpan di cache live (.webm) & siap tampil mulus di layar jemaat.`
+          );
+        } else {
+          const outHint = lastMovPath ? lastMovPath.replace(/[\\/][^\\/]+$/, "") : `Lagu/${targetSongTitle}`;
+          notify(
+            `Selesai render ${renderedCount} slide (.MOV Alpha) ke ${outHint}!` +
+              (cleanedCount > 0 ? ` (${cleanedCount} file lama dihapus)` : "")
+          );
+        }
+      }
+    } finally {
+      setRenderBusy(false);
+      setRenderProgress(null);
+      renderAbortRef.current = null;
+    }
+  }
+
+  async function handleDownloadWhisperModel() {
+    if (!api?.downloadWhisperModel || whisperDownloadPct !== null) return;
+    setWhisperDownloadPct(0);
+    notify("Mengunduh model Whisper lokal (~57 MB, sekali saja)...");
+    try {
+      const res = await api.downloadWhisperModel();
+      if (res?.ok) {
+        const st = await api.getWhisperStatus();
+        setWhisperStatus(st);
+        notify("Model Whisper berhasil diunduh! Siap sinkronisasi audio otomatis.");
+      } else {
+        notify(res?.error || "Gagal mengunduh model Whisper.");
+      }
+    } catch (err) {
+      notify(err?.message || "Gagal mengunduh model Whisper.");
+    } finally {
+      setWhisperDownloadPct(null);
+    }
+  }
+
+  async function runAudioWhisperSync(audioPath) {
+    if (!api || !activeSong || !audioPath || audioBusy) return;
+    const targetSongId = activeSong.songId;
+    setAudioBusy(true);
+    setWhisperAnalyzeProgress({
+      phase: "extract",
+      percent: 5,
+      label: "Memulai analisis audio..."
+    });
+    let succeeded = false;
+    try {
+      // Build compact offline vocabulary prompt & detect language from registered slide lyrics
+      const lyricsPrompt = (activeSong.slides || [])
+        .map((s) => String(s?.text || "").replace(/\s+/g, " ").trim())
+        .filter(Boolean)
+        .join(", ")
+        .slice(0, 220);
+      const language = detectLyricsLanguage(activeSong.slides || []);
+      const res = await api.analyzeAudio(audioPath, { prompt: lyricsPrompt, language });
+      if (!res?.ok) {
+        notify(res?.error || "Gagal menganalisis file audio.");
+        return;
+      }
+      const latestSong = songsRef.current.find((s) => s.songId === targetSongId);
+      if (!latestSong) return;
+      const alignedSlides = alignWhisperToSlides(
+        latestSong.slides,
+        res.whisperWords || [],
+        res.bpm || 80
+      );
+      const savedSong = await persistSong(
+        {
+          ...latestSong,
+          bpm: res.bpm,
+          audioPath: res.audioPath || audioPath,
+          audioUrl: res.audioUrl || "",
+          audioFileName: String(res.audioPath || audioPath).split(/[\\/]/).pop() || "Audio",
+          audioDurationSec: Number(res.durationSec || 0),
+          audioAnalysisMode: res.mode || "bpm-onset",
+          whisperWords: Array.isArray(res.whisperWords) ? res.whisperWords : [],
+          slides: alignedSlides
+        },
+        { immediate: true }
+      );
+      succeeded = true;
+      setWhisperAnalyzeProgress({
+        phase: "done",
+        percent: 100,
+        label: "Selesai! Memutar audio slide..."
+      });
+      setAudioMuted(false);
+      currentTimeRef.current = 0;
+      setIsPlaying(true);
+      // Immediately start synced audio playback for the active slide
+      const curIdx = activeSlideIdxRef.current;
+      const startOffset = Math.max(0, Number(alignedSlides[curIdx]?.audioStartSec || 0));
+      const nextAudioUrl = savedSong?.audioUrl || res.audioUrl || "";
+      if (audioRef.current && nextAudioUrl) {
+        try {
+          if (audioRef.current.src !== nextAudioUrl) {
+            audioRef.current.src = nextAudioUrl;
+            audioRef.current.load();
+          }
+          audioRef.current.muted = false;
+          const tryPlay = () => {
+            try {
+              audioRef.current.currentTime = startOffset;
+              const p = audioRef.current.play();
+              if (p && typeof p.catch === "function") p.catch(() => {});
+            } catch (_) {}
+          };
+          if (audioRef.current.readyState >= 1) {
+            tryPlay();
+          } else {
+            audioRef.current.addEventListener("loadedmetadata", tryPlay, { once: true });
+          }
+        } catch (_) {}
+      }
+      const matchedSlidesCount = alignedSlides.filter((s) => s.whisperMatched).length;
+      notify(
+        res.mode === "whisper-local"
+          ? matchedSlidesCount > 0
+            ? `Whisper cocok pada ${matchedSlidesCount}/${alignedSlides.length} slide · ${res.bpm} BPM (${res.whisperWords.length} kata terdeteksi).`
+            : `Whisper selesai (${res.whisperWords.length} kata), tapi lirik nyanyian belum cocok otomatis. Gunakan 📍 Set di panel Audio Lagu.`
+          : `BPM terdeteksi: ${res.bpm} BPM (${res.onsetCount} ketukan). Timeline otomatis disesuaikan!` +
+            (res.whisperWarning ? ` (Info: fallback BPM aktif)` : "")
+      );
+    } catch (err) {
+      notify(err?.message || "Gagal menganalisis file audio.");
+    } finally {
+      setAudioBusy(false);
+      if (succeeded) {
+        setTimeout(() => setWhisperAnalyzeProgress(null), 1100);
+      } else {
+        setWhisperAnalyzeProgress(null);
+      }
+    }
+  }
+
+  async function handleAudioWhisperSync() {
+    if (!api || !activeSong) return;
+    const pick = await api.selectAudioFile();
+    if (pick?.canceled || !pick?.path) return;
+    await runAudioWhisperSync(pick.path);
+  }
+
+  async function handleRemoveSongAudio() {
+    if (!activeSong) return;
+    setFullAudioPlaying(false);
+    setFullAudioTime(0);
+    setFullAudioDuration(0);
+    try {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.removeAttribute("src");
+        audioRef.current.load();
+      }
+    } catch (_) {}
+    const cleanedSlides = (activeSong.slides || []).map((s) => {
+      const next = { ...s };
+      delete next.audioStartSec;
+      return next;
+    });
+    await persistSong(
+      {
+        ...activeSong,
+        audioPath: "",
+        audioUrl: "",
+        audioFileName: "",
+        audioDurationSec: 0,
+        audioAnalysisMode: "",
+        whisperWords: [],
+        slides: cleanedSlides
+      },
+      { immediate: true }
+    );
+    notify("Audio lagu berhasil dihapus dari proyek ini.");
+  }
+
+  function handleToggleFullAudio() {
+    const el = audioRef.current;
+    if (!el || !activeSong?.audioUrl) return;
+    if (fullAudioPlayingRef.current) {
+      const pausedAt =
+        el.readyState >= 1 && Number.isFinite(el.currentTime)
+          ? el.currentTime
+          : fullAudioTimeRef.current;
+      fullAudioPlayingRef.current = false;
+      fullAudioTimeRef.current = pausedAt;
+      setFullAudioTime(pausedAt);
+      setFullAudioPlaying(false);
+      try { el.pause(); } catch (_) {}
+      return;
+    }
+    fullAudioPlayingRef.current = true;
+    setFullAudioPlaying(true);
+    setIsPlaying(false);
+    setAudioMuted(false);
+    try {
+      el.muted = false;
+      const resumeAt = Math.max(0, fullAudioTimeRef.current || 0);
+      if (el.readyState >= 1) {
+        const dur = el.duration || fullAudioDuration || 0;
+        if (dur > 0 && resumeAt >= dur - 0.1) {
+          el.currentTime = 0;
+          fullAudioTimeRef.current = 0;
+          setFullAudioTime(0);
+        } else if (Math.abs((el.currentTime || 0) - resumeAt) > 0.08) {
+          el.currentTime = resumeAt;
+        }
+      }
+      const p = el.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch (_) {}
+  }
+
+  function handleSeekFullAudio(nextSec) {
+    const clamped = Math.max(0, Number(nextSec) || 0);
+    const wasPlaying = fullAudioPlayingRef.current || isPlaying;
+    fullAudioTimeRef.current = clamped;
+    setFullAudioTime(clamped);
+
+    if (wasPlaying) {
+      // Switch smoothly into continuous full-song playback from the scrubbed point (never restart from 0!)
+      fullAudioPlayingRef.current = true;
+      setFullAudioPlaying(true);
+      if (isPlaying) setIsPlaying(false);
+    }
+
+    const el = audioRef.current;
+    if (el && activeSong?.audioUrl) {
+      try {
+        if (el.readyState >= 1) {
+          el.currentTime = clamped;
+        }
+        if (wasPlaying) {
+          el.muted = false;
+          const p = el.play();
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        }
+      } catch (_) {}
+    }
+  }
+
+  function handleSongTrackPointerDown(e, totalAudioDur) {
+    if (!e.currentTarget || !totalAudioDur) return;
+    e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const applyX = (clientX) => {
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      handleSeekFullAudio(Number((ratio * totalAudioDur).toFixed(2)));
+    };
+    applyX(e.clientX);
+    const onMove = (ev) => applyX(ev.clientX);
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function handleSetSlideAudioStart(targetSec) {
+    const curSongId = activeSongIdRef.current;
+    const curSlideIdx = activeSlideIdxRef.current;
+    const currentSong = songsRef.current.find((s) => s.songId === curSongId);
+    const curSlide = currentSong?.slides?.[curSlideIdx];
+    if (!currentSong || !curSlide) return;
+
+    const clamped = Number(Math.max(0, Number(targetSec) || 0).toFixed(2));
+    setFullAudioPlaying(false);
+
+    let realignedNextInfo = "";
+    const nextSlides = currentSong.slides.map((s) => s);
+    nextSlides[curSlideIdx] = { ...curSlide, audioStartSec: clamped };
+
+    // Rule: Only re-detect the immediate next slide (Slide N+1) if its start is <= Slide N's start.
+    // Slide N+2 and beyond are NOT touched so already-aligned later slides never shift!
+    const nextIdx = curSlideIdx + 1;
+    const nextSlide = nextSlides[nextIdx];
+    if (nextSlide && Number(nextSlide.audioStartSec ?? 0) <= clamped + 0.5) {
+      const minNextStart = clamped + 0.8;
+      const fallbackNextStart = clamped + Math.max(1.5, Number(curSlide.totalDurationSec || 4.0));
+      const slideAfterNext = nextSlides[curSlideIdx + 2];
+      const maxNextEnd =
+        slideAfterNext && Number(slideAfterNext.audioStartSec ?? 0) > minNextStart + 1.5
+          ? Number(slideAfterNext.audioStartSec)
+          : null;
+
+      const updatedNext = realignSingleSlideAfterTime(
+        nextSlide,
+        currentSong.whisperWords || [],
+        minNextStart,
+        currentSong.bpm || 80,
+        maxNextEnd,
+        fallbackNextStart
+      );
+      nextSlides[nextIdx] = updatedNext;
+      realignedNextInfo = ` · Slide #${nextIdx + 1} dideteksi ulang ke ${formatMmSs(updatedNext.audioStartSec, true)}`;
+    }
+
+    fullAudioPlayingRef.current = false;
+    setFullAudioPlaying(false);
+    persistSong({ ...currentSong, slides: nextSlides }, { immediate: true });
+    currentTimeRef.current = 0;
+    setIsPlaying(true);
+    notify(`Awal audio Slide #${curSlideIdx + 1} diatur ke ${formatMmSs(clamped, true)}${realignedNextInfo}.`);
+  }
+
+  function handleNudgeSlideAudioStart(deltaSec) {
+    if (!activeSlide) return;
+    const cur = Math.max(0, Number(activeSlide.audioStartSec || 0));
+    handleSetSlideAudioStart(Math.max(0, cur + deltaSec));
+  }
+
+  function handleStudioDragOver(e) {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+    if (!isDraggingAudio) setIsDraggingAudio(true);
+  }
+
+  function handleStudioDragLeave(e) {
+    e.stopPropagation();
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    setIsDraggingAudio(false);
+  }
+
+  async function handleStudioDrop(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingAudio(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    const name = String(file.name || "").toLowerCase();
+    const mime = String(file.type || "").toLowerCase();
+    const isSupportedExt = /\.(mp3|m4a|wav|flac|ogg|aac|opus|wma|aiff|aif|alac|amr|mka|weba|mp4|mov|mkv|webm|m4v)$/.test(name);
+    const isSupportedMime = mime.startsWith("audio/") || mime.startsWith("video/");
+    if (!isSupportedExt && !isSupportedMime) {
+      notify("Format file tidak didukung. Seret file audio/video (MP3, M4A, WAV, FLAC, OGG, AAC, OPUS, WMA, MP4, dll.).");
+      return;
+    }
+    if (!activeSong) {
+      notify("Pilih atau daftarkan lagu terlebih dahulu sebelum menyeret file audio.");
+      return;
+    }
+    const filePath = api?.getPathForFile ? api.getPathForFile(file) : file.path || "";
+    if (!filePath) {
+      notify("Path file audio tidak terbaca. Coba lewat tombol Audio / Whisper.");
+      return;
+    }
+    await runAudioWhisperSync(filePath);
+  }
+
+  const allFontOptions = useMemo(() => {
+    const bundled = fontCatalog.bundledFamilies || CURATED_GOOGLE_FONT_FAMILIES;
+    const system = (fontCatalog.systemFamilies || []).filter((f) => !bundled.includes(f));
+    return { bundled, system };
+  }, [fontCatalog]);
+
+  // Structured categories + itemsById for FavoriteSelect dropdowns
+  const stylePackSelectData = useMemo(() => {
+    const byCat = new Map();
+    const itemsById = {};
+    for (const p of MOTION_STYLE_PACKS) {
+      const item = { id: p.id, name: `${p.name} — ${p.category}`, category: p.category };
+      itemsById[p.id] = item;
+      if (!byCat.has(p.category)) byCat.set(p.category, { id: p.category, label: p.category });
+    }
+    return { categories: [...byCat.values()], itemsById };
+  }, []);
+
+  const layoutSelectData = useMemo(() => {
+    const itemsById = {};
+    for (const m of LAYOUT_MODES) {
+      itemsById[m.id] = { id: m.id, name: m.label, category: "layout" };
+    }
+    return { categories: [{ id: "layout", label: "Layout Slide" }], itemsById };
+  }, []);
+
+  const fontSelectData = useMemo(() => {
+    const itemsById = {};
+    const categories = [{ id: "google", label: "Google Fonts Bawaan (Offline)" }];
+    for (const f of allFontOptions.bundled) {
+      itemsById[f] = { id: f, name: f, category: "google" };
+    }
+    if (allFontOptions.system.length > 0) {
+      categories.push({ id: "windows", label: "Font Terinstall di Windows" });
+      for (const f of allFontOptions.system) {
+        itemsById[f] = { id: f, name: f, category: "windows" };
+      }
+    }
+    return { categories, itemsById };
+  }, [allFontOptions]);
+
+  const entranceSelectData = useMemo(() => {
+    const categories = [{ id: "motion-studio", label: "🎬 Motion Studio (15 Efek Khusus)" }];
+    const itemsById = {};
+    for (const t of ENTRANCE_TYPES) {
+      itemsById[t.id] = { id: t.id, name: t.label, category: "motion-studio" };
+    }
+    for (const grp of GROUPED_LEGACY_ENTRANCES) {
+      categories.push({ id: grp.categoryId, label: grp.categoryLabel });
+      for (const item of grp.items) {
+        itemsById[item.id] = { id: item.id, name: item.label, category: grp.categoryId };
+      }
+    }
+    return { categories, itemsById };
+  }, []);
+
+  const easingSelectData = useMemo(() => {
+    const itemsById = {};
+    for (const t of EASING_TYPES) {
+      itemsById[t.id] = { id: t.id, name: t.label, category: "easing" };
+    }
+    return { categories: [{ id: "easing", label: "Kurva Easing" }], itemsById };
+  }, []);
+
+  const idleSelectData = useMemo(() => {
+    const itemsById = {};
+    for (const t of IDLE_TYPES) {
+      itemsById[t.id] = { id: t.id, name: t.label, category: "idle" };
+    }
+    return { categories: [{ id: "idle", label: "Gerakan Idle" }], itemsById };
+  }, []);
+
+  useEffect(() => {
+    if (!showExportMenu) return undefined;
+    const updatePos = () => {
+      const rect = exportMenuRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setExportMenuPos({
+        top: Math.round(rect.bottom + 6),
+        right: Math.max(8, Math.round(window.innerWidth - rect.right))
+      });
+    };
+    updatePos();
+
+    const onMouseDown = (e) => {
+      if (
+        exportMenuRef.current?.contains(e.target) ||
+        exportDropdownRef.current?.contains(e.target)
+      ) {
+        return;
+      }
+      setShowExportMenu(false);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setShowExportMenu(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", updatePos);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", updatePos);
+    };
+  }, [showExportMenu]);
+
+  return (
+    <div
+      className="ms-root"
+      onDragOver={handleStudioDragOver}
+      onDragLeave={handleStudioDragLeave}
+      onDrop={handleStudioDrop}
+    >
+      {/* Single-Row Top Toolbar */}
+      <header className="ms-topbar">
+        <div className="ms-topbar-left">
+          {onBack && (
+            <button className="ms-btn ms-btn-sm" onClick={onBack} title="Kembali ke mode Live Operator">
+              ← Live
+            </button>
+          )}
+          <div className="ms-brand">
+            <span>Motion Studio</span>
+          </div>
+          {activeSong && (
+            <button
+              type="button"
+              className={`ms-save-indicator ${hasUnsavedChanges ? "dirty" : ""}`}
+              onClick={handleSaveSongExplicit}
+              title="Perubahan tersimpan otomatis · Klik untuk menyimpan sekarang"
+            >
+              {hasUnsavedChanges ? "● Belum tersimpan" : "✓ Tersimpan"}
+            </button>
+          )}
+        </div>
+
+        <div className="ms-topbar-right">
+          {whisperStatus?.hasBinary && !whisperStatus?.hasModel && (
+            <button
+              className="ms-btn ms-btn-sm"
+              onClick={handleDownloadWhisperModel}
+              disabled={whisperDownloadPct !== null || renderBusy}
+              title="Unduh model AI Whisper (~57 MB, 1x saja) ke perangkat untuk sinkronisasi kata otomatis"
+            >
+              {whisperDownloadPct !== null
+                ? `⬇ Whisper ${whisperDownloadPct}%`
+                : "⬇ Unduh Model Whisper"}
+            </button>
+          )}
+          {activeSong && (
+            <>
+              <button
+                className="ms-btn ms-btn-sm"
+                onClick={handleRerollSong}
+                disabled={renderBusy}
+                title="Acak ulang gaya & animasi seluruh slide di lagu ini"
+              >
+                Re-roll Lagu
+              </button>
+              <button
+                className="ms-btn ms-btn-sm ms-btn-primary"
+                onClick={() => handleRenderSlides({ onlyCurrent: false, includeMov: false })}
+                disabled={renderBusy}
+                title="Simpan lagu ke cache live (.webm) agar pemutaran di layar jemaat ekstra enteng & tersimpan permanen"
+              >
+                Simpan Lagu
+              </button>
+              <div className="ms-export-menu-wrap" ref={exportMenuRef}>
+                <button
+                  type="button"
+                  className={`ms-btn ms-btn-sm ${showExportMenu ? "active" : ""}`}
+                  onClick={() => setShowExportMenu((v) => !v)}
+                  disabled={renderBusy}
+                  title="Export paket lagu (.lyricpack) atau render video .MOV Alpha"
+                >
+                  Export ▾
+                </button>
+                {showExportMenu &&
+                  exportMenuPos &&
+                  createPortal(
+                    <div
+                      ref={exportDropdownRef}
+                      className="ms-export-dropdown"
+                      role="menu"
+                      style={{
+                        position: "fixed",
+                        top: `${exportMenuPos.top}px`,
+                        right: `${exportMenuPos.right}px`
+                      }}
+                    >
+                      <div className="ms-export-section-label">Pindah Laptop (.lyricpack)</div>
+                      <button
+                        type="button"
+                        className="ms-export-item"
+                        onClick={() => {
+                          setShowExportMenu(false);
+                          handleExportPack({ all: false });
+                        }}
+                      >
+                        <span>Export Lagu Ini</span>
+                        <small>.lyricpack</small>
+                      </button>
+                      <button
+                        type="button"
+                        className="ms-export-item"
+                        onClick={() => {
+                          setShowExportMenu(false);
+                          openMultiExportModal();
+                        }}
+                      >
+                        <span>Pilih Beberapa Lagu...</span>
+                        <small>Multi</small>
+                      </button>
+
+                      <div className="ms-export-divider" />
+                      <div className="ms-export-section-label">Video Eksternal (.MOV Alpha)</div>
+                      <button
+                        type="button"
+                        className="ms-export-item"
+                        onClick={() => {
+                          setShowExportMenu(false);
+                          handleRenderSlides({ onlyCurrent: false, includeMov: true });
+                        }}
+                      >
+                        <span>Render Seluruh Lagu</span>
+                        <small>.MOV</small>
+                      </button>
+                      <button
+                        type="button"
+                        className="ms-export-item"
+                        onClick={() => {
+                          setShowExportMenu(false);
+                          handleRenderSlides({ onlyCurrent: true, includeMov: true });
+                        }}
+                      >
+                        <span>Render Slide Aktif Saja</span>
+                        <small>.MOV</small>
+                      </button>
+                      <div className="ms-export-codec-row">
+                        <span>Codec</span>
+                        <select
+                          className="ms-select"
+                          value={movCodec}
+                          onChange={(e) => setMovCodec(e.target.value)}
+                        >
+                          <option value="prores_4444">ProRes 4444</option>
+                          <option value="qtrle">QuickTime RLE</option>
+                        </select>
+                      </div>
+
+                      {api && (
+                        <>
+                          <div className="ms-export-divider" />
+                          <button
+                            type="button"
+                            className="ms-export-item"
+                            onClick={() => {
+                              setShowExportMenu(false);
+                              api.openRendersFolder(activeSong.songId);
+                            }}
+                          >
+                            <span>Buka Folder Render</span>
+                            <small>Lagu/</small>
+                          </button>
+                        </>
+                      )}
+                    </div>,
+                    document.body
+                  )}
+              </div>
+              {renderBusy && (
+                <button
+                  className="ms-btn ms-btn-sm ms-btn-danger"
+                  onClick={() => renderAbortRef.current?.abort()}
+                >
+                  ✕ Batal
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* Main 3-Column Mini-AE Workspace */}
+      <div className="ms-workspace">
+        {/* LEFT: Songs & Slides */}
+        <aside className="ms-panel ms-panel-left">
+          <div className="ms-panel-header">
+            <span>Lagu Terdaftar ({songs.length})</span>
+          </div>
+          <div className="ms-song-actions-bar">
+            <button
+              type="button"
+              className="ms-btn ms-btn-sm ms-btn-primary"
+              onClick={handleImportFromProPresenter}
+              title="Ambil lagu yang sedang aktif di ProPresenter"
+            >
+              + Lagu
+            </button>
+            <button
+              type="button"
+              className="ms-btn ms-btn-sm"
+              onClick={handleImportPack}
+              disabled={renderBusy}
+              title="Import paket lagu (.lyricpack) dari laptop lain"
+            >
+              Import
+            </button>
+            <button
+              type="button"
+              className="ms-btn ms-btn-sm"
+              onClick={handleCreateDemoSong}
+              title="Buat contoh lagu demo"
+            >
+              Demo
+            </button>
+          </div>
+          <div className="ms-scroll" style={{ maxHeight: "34%", borderBottom: "1px solid rgba(148,163,184,0.12)" }}>
+            {songs.length === 0 ? (
+              <div style={{ fontSize: 12, color: "#64748b", padding: 8 }}>
+                Belum ada lagu terdaftar. Klik <b>Daftarkan Lagu dari ProPresenter</b> atau <b>Lagu Demo</b>.
+              </div>
+            ) : (
+              songs.map((song) => (
+                <div
+                  key={song.songId}
+                  className={`ms-song-card ${song.songId === activeSongId ? "active" : ""}`}
+                  onClick={() => {
+                    setActiveSongId(song.songId);
+                    setActiveSlideIdx(0);
+                    seekTo(0);
+                  }}
+                >
+                  <div className="ms-song-card-info">
+                    <div className="ms-song-title">{song.title}</div>
+                    <div className="ms-song-meta">
+                      <span>{song.slides?.length || 0} slide · {song.bpm || 80} BPM</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="ms-song-delete-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDeleteSong(song.songId);
+                    }}
+                    title="Hapus lagu & seluruh file rendernya"
+                    aria-label={`Hapus ${song.title}`}
+                  >
+                    🗑
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="ms-panel-header">
+            <span>Slide Lagu ({activeSong?.slides?.length || 0})</span>
+          </div>
+          <div className="ms-scroll">
+            {(activeSong?.slides || []).map((slide, idx) => {
+              const st = slide.renderState?.status || "draft";
+              const hasWebm = Boolean(slide.renderState?.webmPath);
+              const hasMov = Boolean(slide.renderState?.movPath);
+              const badgeLabel =
+                st === "rendered"
+                  ? hasMov && hasWebm
+                    ? "WEBM · MOV"
+                    : hasMov
+                    ? "MOV"
+                    : "WEBM"
+                  : st === "stale"
+                  ? "RE-RENDER"
+                  : "LIVE";
+              return (
+                <div
+                  key={slide.slideId || idx}
+                  className={`ms-slide-item ${idx === activeSlideIdx ? "active" : ""}`}
+                  onClick={() => {
+                    setActiveSlideIdx(idx);
+                    setSelectedPhraseIdx(null);
+                    seekTo(0);
+                    setIsPlaying(true);
+                  }}
+                >
+                  <div className="ms-slide-top">
+                    <span>#{idx + 1} · {slide.groupName || "Slide"}</span>
+                    <span className={`ms-status-dot ms-status-${st}`}>
+                      {badgeLabel}
+                    </span>
+                  </div>
+                  <div className="ms-slide-text">{slide.text}</div>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+
+        {/* CENTER: Preview Controls Above + 16:9 Canvas Stage + Transport + AE Timeline */}
+        <main className="ms-center">
+          {/* Controls ABOVE the Preview Box (Tampilan, Mode, Tap BPM, Re-roll, Render Slide) */}
+          <div className="ms-preview-topbar">
+            <div className="ms-transport-group">
+              <select
+                className="ms-select"
+                style={{ width: 126, flexShrink: 0 }}
+                value={previewBg}
+                onChange={(e) => setPreviewBg(e.target.value)}
+                title="Ubah latar belakang preview"
+              >
+                <option value="checker">Transparan</option>
+                <option value="dark">Latar Gelap</option>
+                <option value="worship">Latar Ungu</option>
+              </select>
+              {activeSlide && (
+                <>
+                  <select
+                    className="ms-select"
+                    style={{ width: 142, flexShrink: 0 }}
+                    value={activeSlide.phraseMode || "build-up"}
+                    onChange={(e) => {
+                      const nextMode = e.target.value;
+                      setSelectedPhraseIdx(null);
+                      updateActiveSlide((s) => {
+                        const rebuilt = buildSlidePhrases(s.text, {
+                          section: classifySongSection(s.groupName),
+                          bpm: s.bpm,
+                          phraseMode: nextMode,
+                          staggerSec: s.animation?.staggerSec
+                        });
+                        return {
+                          ...s,
+                          phraseMode: nextMode,
+                          phrases: rebuilt.phrases,
+                          totalDurationSec: rebuilt.totalDurationSec
+                        };
+                      });
+                    }}
+                  >
+                    <option value="build-up">Mode: Build-Up</option>
+                    <option value="sequential">Mode: Sequential</option>
+                  </select>
+                </>
+              )}
+            </div>
+
+            {activeSlide && (
+              <div className="ms-transport-group">
+                {activeSong?.audioUrl && !audioBusy && (
+                  <button
+                    type="button"
+                    className={`ms-btn ms-btn-icon ${audioMuted ? "" : "ms-btn-primary"}`}
+                    onClick={() => setAudioMuted((m) => !m)}
+                    title={audioMuted ? "Nyalakan Audio Lagu" : "Bisukan Audio Lagu"}
+                    aria-label={audioMuted ? "Unmute Audio" : "Mute Audio"}
+                  >
+                    {audioMuted ? "🔇" : "🔊"}
+                  </button>
+                )}
+                <button
+                  className="ms-btn ms-btn-sm"
+                  onClick={handleResetSlide}
+                  title="Kembalikan posisi, font, warna, efek, dan timing slide ini ke setelan awal"
+                >
+                  ↺ Reset
+                </button>
+                <button
+                  className="ms-btn ms-btn-sm"
+                  onClick={handleRerollSlide}
+                  title="Acak ulang gaya & animasi untuk slide aktif ini saja"
+                >
+                  Re-roll Slide
+                </button>
+                <button
+                  className="ms-btn ms-btn-sm"
+                  disabled={renderBusy}
+                  onClick={() => handleRenderSlides({ onlyCurrent: true, includeMov: false })}
+                  title="Simpan cache live (.webm) untuk slide aktif ini saja (cepat, tanpa .MOV)"
+                >
+                  Simpan Slide
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="ms-stage-wrap">
+            <div
+              className={`ms-canvas-frame ms-bg-${previewBg} ${canvasGuide.active ? "dragging" : ""}`}
+              onPointerDown={handleCanvasPointerDown}
+              onDoubleClick={handleResetPosition}
+              title="Geser (drag) untuk memindahkan posisi teks · Klik ganda untuk reset ke tengah"
+            >
+              <canvas ref={canvasRef} width={PREVIEW_W} height={PREVIEW_H} />
+              {canvasGuide.active && canvasGuide.snapX && <div className="ms-snap-guide-x" />}
+              {canvasGuide.active && canvasGuide.snapY && <div className="ms-snap-guide-y" />}
+            </div>
+            {renderProgress && (
+              <div style={{ width: "100%", maxWidth: 960, marginTop: 10 }}>
+                <div style={{ fontSize: 12, color: "var(--live-blue, #3b82f6)", display: "flex", justifyContent: "space-between" }}>
+                  <span>{renderProgress.label}</span>
+                  <span>{renderProgress.percent}%</span>
+                </div>
+                <div className="ms-progress-bar">
+                  <div className="ms-progress-fill" style={{ width: `${renderProgress.percent}%` }} />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Playback Transport Bar */}
+          <div className="ms-transport">
+            <div className="ms-transport-group">
+              <button
+                type="button"
+                className="ms-btn ms-btn-icon"
+                onClick={() => {
+                  const maxDur = Math.max(1.2, activeSlide?.totalDurationSec || 4.5);
+                  if (!isPlaying && currentTimeRef.current >= maxDur - 0.05) {
+                    seekTo(0);
+                  }
+                  setIsPlaying((p) => !p);
+                }}
+                title={isPlaying ? "Pause" : "Play"}
+                aria-label={isPlaying ? "Pause" : "Play"}
+              >
+                {isPlaying ? "⏸" : "▶"}
+              </button>
+              <button
+                type="button"
+                className="ms-btn ms-btn-icon"
+                onClick={() => {
+                  seekTo(0);
+                }}
+                title="Kembali ke awal (0.00s)"
+                aria-label="Kembali ke awal"
+              >
+                ⏮
+              </button>
+              <button
+                type="button"
+                className={`ms-btn ms-btn-icon ${isLooping ? "ms-btn-primary" : ""}`}
+                onClick={() => setIsLooping((l) => !l)}
+                title={isLooping ? "Loop Aktif" : "Loop Nonaktif"}
+                aria-label="Toggle Loop"
+              >
+                🔁
+              </button>
+              <span ref={timeLabelRef} className="ms-timecode">
+                {currentTimeRef.current.toFixed(2)}s / {(activeSlide?.totalDurationSec || 4.5).toFixed(2)}s
+              </span>
+            </div>
+            <div className="ms-zoom-controls" title="Zoom timeline (atau Ctrl + Scroll di area timeline)">
+              <button
+                type="button"
+                className="ms-btn ms-btn-sm"
+                onClick={() =>
+                  setPxPerSec((z) => Math.max(minPxPerSec, Number((z * 0.78).toFixed(2))))
+                }
+                title="Zoom Out (hingga 30 detik penuh)"
+                aria-label="Zoom Out Timeline"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className="ms-btn ms-btn-sm"
+                onClick={() =>
+                  setPxPerSec((z) => Math.min(360, Number((z * 1.28).toFixed(2))))
+                }
+                title="Zoom In"
+                aria-label="Zoom In Timeline"
+              >
+                +
+              </button>
+            </div>
+          </div>
+
+          {/* Interactive Zoomable Timeline with Isolated Left BARIS/LAYER Column */}
+          <section className="ms-timeline-compact">
+            {activeSlide && (() => {
+              const totalDur = Math.max(1.2, Math.min(30, activeSlide.totalDurationSec || 4.5));
+              const trackDurSpan = 30;
+              const effectivePxPerSec = Math.max(minPxPerSec, pxPerSec);
+              const contentWidthPx = Math.ceil(trackDurSpan * effectivePxPerSec + 18);
+              const trackWidthPx = Math.max(trackViewportW, contentWidthPx);
+              const workAreaEndPx = Math.max(12, totalDur * effectivePxPerSec);
+              const tickStep =
+                effectivePxPerSec >= 220
+                  ? 0.5
+                  : effectivePxPerSec >= 95
+                  ? 1
+                  : effectivePxPerSec >= 45
+                  ? 2
+                  : 5;
+              const ticks = [];
+              for (let sec = 0; sec <= trackDurSpan; sec = Number((sec + tickStep).toFixed(2))) {
+                ticks.push(sec);
+              }
+              const phrases = activeSlide.phrases || [];
+
+              return (
+                <div className="ms-ae-timeline" onWheel={handleTimelineWheel}>
+                  <div className="ms-ae-scroll-y">
+                    {/* Fixed Left Column: BARIS / LAYER (physically isolated, never overlapped by playhead/bars) */}
+                    <div className="ms-ae-left-col">
+                      <div className="ms-ae-ruler-spacer">BARIS / LAYER</div>
+                      {phrases.map((phrase, pIdx) => {
+                        const isSel = selectedPhraseIdx === pIdx;
+                        const isIndep = Boolean(phrase.independent);
+                        return (
+                          <div
+                            key={phrase.id || pIdx}
+                            className={`ms-line-head ${isSel ? "selected" : ""}`}
+                          >
+                            <span
+                              className="ms-line-name"
+                              onClick={() => setSelectedPhraseIdx(isSel ? null : pIdx)}
+                              title={`Klik untuk pilih Baris ${pIdx + 1}: ${phrase.text}`}
+                            >
+                              B{pIdx + 1}: {phrase.text.replace(/\n/g, " / ")}
+                            </span>
+                            <button
+                              type="button"
+                              className={`ms-line-mode-btn ${isIndep ? "independent" : ""}`}
+                              onClick={() => togglePhraseIndependent(pIdx)}
+                              title={
+                                isIndep
+                                  ? "Baris ini diedit sendiri — klik untuk gabung kembali ke global"
+                                  : "Baris ini ikut global — klik untuk edit ukuran/warna/font baris ini sendiri"
+                              }
+                            >
+                              {isIndep ? "Sendiri" : "Gabung"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Right Scrollable Tracks Viewport: Ruler + Track Bars + Playhead */}
+                    <div ref={timelineScrollRef} className="ms-ae-tracks-viewport">
+                      <div className="ms-ae-tracks-inner" style={{ width: `${trackWidthPx}px` }}>
+                        {/* Work Area Strip, Dimmed Out-of-Range, Draggable White End Handle & Red Playhead */}
+                        <div className="ms-ae-playhead-overlay" style={{ width: `${trackWidthPx}px` }}>
+                          <div className="ms-workarea-bar" style={{ width: `${workAreaEndPx}px` }} />
+                          <div className="ms-workarea-out" style={{ left: `${workAreaEndPx}px` }} />
+                          <div
+                            className="ms-workarea-end-handle"
+                            style={{ left: `${workAreaEndPx}px` }}
+                            onPointerDown={handleWorkAreaEndPointerDown}
+                            title={`Geser garis putih untuk mengatur durasi akhir render (${totalDur.toFixed(1)}s)`}
+                          />
+                          <div
+                            ref={playheadRef}
+                            className="ms-ae-playhead"
+                            style={{
+                              left: `${Math.max(0, currentTimeRef.current * effectivePxPerSec)}px`
+                            }}
+                          />
+                        </div>
+
+                        {/* Clickable / Draggable Time Ruler */}
+                        <div
+                          ref={rulerRef}
+                          className="ms-ae-ruler"
+                          style={{ width: `${trackWidthPx}px` }}
+                          onPointerDown={handleRulerScrubStart}
+                          title="Klik atau geser untuk memindahkan garis merah · Ctrl+Scroll untuk zoom · Scroll untuk geser"
+                        >
+                          {ticks.map((sec) => (
+                            <div
+                              key={sec}
+                              className="ms-ae-tick"
+                              style={{ left: `${sec * effectivePxPerSec}px` }}
+                            >
+                              {sec}s
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Track Lanes */}
+                        {phrases.map((phrase, pIdx) => {
+                          const leftPx = Math.max(0, (phrase.startTime ?? 0) * effectivePxPerSec);
+                          const widthPx = Math.max(18, (phrase.duration ?? 1.2) * effectivePxPerSec);
+                          const isSel = selectedPhraseIdx === pIdx;
+                          const isIndep = Boolean(phrase.independent);
+
+                          return (
+                            <div
+                              key={phrase.id || pIdx}
+                              className={`ms-line-lane ${isSel ? "selected" : ""}`}
+                              style={{ width: `${trackWidthPx}px` }}
+                              onPointerDown={handleRulerScrubStart}
+                            >
+                              <div
+                                className={`ms-line-bar ${isIndep ? "independent" : ""}`}
+                                style={{ left: `${leftPx}px`, width: `${widthPx}px` }}
+                                onPointerDown={(e) => handleLineBarPointerDown(e, pIdx, "move")}
+                                title="Geser badan bar untuk waktu mulai; tarik ujung kiri/kanan untuk atur durasi 1x animasi"
+                              >
+                                <div
+                                  className="ms-line-resize-left"
+                                  onPointerDown={(e) => handleLineBarPointerDown(e, pIdx, "resize-left")}
+                                />
+                                <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+                                  {phrase.text.replace(/\n/g, " ")}
+                                </span>
+                                <span className="ms-line-bar-dur">
+                                  {(phrase.duration ?? 1.2).toFixed(1)}s
+                                </span>
+                                <div
+                                  className="ms-line-resize"
+                                  onPointerDown={(e) => handleLineBarPointerDown(e, pIdx, "resize-right")}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </section>
+
+          {/* BOTTOM FULL-HEIGHT ROUNDED BADGE: Full-Song Whisper Audio Slider with Slide Pins */}
+          <section className="ms-song-audio-badge">
+            <div className="ms-song-audio-badge-top">
+              <div className="ms-song-audio-dock-title">
+                <span className="ms-song-audio-badge-label">Audio Lagu</span>
+                {activeSong?.audioUrl && (
+                  <>
+                    <span className="ms-song-audio-dock-file" title={activeSong.audioPath || activeSong.audioFileName}>
+                      🎵 {activeSong.audioFileName || String(activeSong.audioPath || "").split(/[\\/]/).pop() || "Audio Lagu"}
+                    </span>
+                    <span className="ms-audio-mode-tag">
+                      {activeSong.audioAnalysisMode === "whisper-local" ? "Whisper" : "BPM"}
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className="ms-song-audio-dock-actions">
+                {activeSong?.audioUrl && activeSlide && (
+                  <div className="ms-audio-calib-inline" title="Atur titik awal audio untuk slide aktif">
+                    <span className="ms-audio-offset-label">
+                      S#{activeSlideIdx + 1}: {formatMmSs(Math.max(0, Number(activeSlide.audioStartSec || 0)), true)}
+                    </span>
+                    <button
+                      type="button"
+                      className="ms-btn ms-btn-sm"
+                      onClick={() => handleNudgeSlideAudioStart(-0.5)}
+                      title="Geser awal audio slide ini mundur 0.5 detik"
+                    >
+                      -0.5s
+                    </button>
+                    <button
+                      type="button"
+                      className="ms-btn ms-btn-sm"
+                      onClick={() => handleNudgeSlideAudioStart(0.5)}
+                      title="Geser awal audio slide ini maju 0.5 detik"
+                    >
+                      +0.5s
+                    </button>
+                    <button
+                      type="button"
+                      className="ms-btn ms-btn-sm ms-btn-primary"
+                      onClick={() => handleSetSlideAudioStart(fullAudioTime)}
+                      title="Kunci awal audio slide aktif ke posisi detik lagu utuh saat ini"
+                    >
+                      Set
+                    </button>
+                  </div>
+                )}
+                {activeSong && !activeSong.audioUrl && (
+                  <button
+                    type="button"
+                    className="ms-btn ms-btn-sm"
+                    onClick={handleAudioWhisperSync}
+                    disabled={audioBusy || renderBusy}
+                    title="Input file MP3/M4A/WAV untuk sinkronisasi Whisper"
+                  >
+                    ＋ Audio
+                  </button>
+                )}
+                {activeSong?.audioUrl && (
+                  <button
+                    type="button"
+                    className="ms-song-delete-btn"
+                    onClick={handleRemoveSongAudio}
+                    disabled={audioBusy || renderBusy}
+                    title="Hapus file audio dari lagu ini"
+                    aria-label="Hapus audio lagu"
+                  >
+                    🗑
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="ms-song-audio-badge-body">
+              {whisperAnalyzeProgress ? (
+                <div className="ms-audio-progress-box" role="status" aria-live="polite">
+                  <div className="ms-audio-progress-head">
+                    <span>🎵 {whisperAnalyzeProgress.label || "Whisper menganalisis lagu..."}</span>
+                    <strong>{Math.max(0, Math.min(100, Number(whisperAnalyzeProgress.percent || 0)))}%</strong>
+                  </div>
+                  <div className="ms-progress-bar">
+                    <div
+                      className="ms-progress-fill"
+                      style={{
+                        width: `${Math.max(4, Math.min(100, Number(whisperAnalyzeProgress.percent || 0)))}%`
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : !activeSong ? (
+                <div className="ms-audio-empty">Pilih lagu terlebih dahulu.</div>
+              ) : !activeSong.audioUrl ? (
+                <div className="ms-audio-empty">
+                  Belum ada audio · seret file MP3/M4A ke jendela ini atau klik <b>＋ Audio</b>.
+                </div>
+              ) : (() => {
+                const totalAudioDur = Math.max(
+                  1,
+                  fullAudioDuration || Number(activeSong.audioDurationSec || 0)
+                );
+                const playheadPct = Math.max(0, Math.min(100, (fullAudioTime / totalAudioDur) * 100));
+                const songSlides = activeSong.slides || [];
+
+                return (
+                  <div className="ms-song-track-row">
+                    <button
+                      type="button"
+                      className={`ms-btn ms-btn-icon ${fullAudioPlaying ? "ms-btn-primary" : ""}`}
+                      onClick={handleToggleFullAudio}
+                      title={fullAudioPlaying ? "Jeda lagu penuh" : "Putar lagu keseluruhan"}
+                      aria-label={fullAudioPlaying ? "Pause lagu penuh" : "Play lagu penuh"}
+                    >
+                      {fullAudioPlaying ? "⏸" : "▶"}
+                    </button>
+
+                    <div
+                      className="ms-song-slider-wrap"
+                      onPointerDown={(e) => handleSongTrackPointerDown(e, totalAudioDur)}
+                      title="Klik atau geser slider untuk melompat ke detik mana saja · Klik pin untuk memilih slide"
+                    >
+                      {/* Pin markers above slider */}
+                      <div className="ms-song-pins-layer">
+                        {songSlides.map((s, sIdx) => {
+                          const startSec = Math.max(0, Number(s?.audioStartSec ?? 0));
+                          const durSec = Math.max(1.2, Number(s?.totalDurationSec || 4.0));
+                          const endSec = Math.min(totalAudioDur, startSec + durSec);
+                          const leftPct = Math.max(0, Math.min(99.5, (startSec / totalAudioDur) * 100));
+                          const endPct = Math.max(leftPct, Math.min(100, (endSec / totalAudioDur) * 100));
+                          const isActivePin = sIdx === activeSlideIdx;
+
+                          return (
+                            <div key={s.slideId || sIdx}>
+                              <button
+                                type="button"
+                                className={`ms-song-pin ${isActivePin ? "active" : ""}`}
+                                style={{ left: `${leftPct}%` }}
+                                onPointerDown={(ev) => ev.stopPropagation()}
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  setActiveSlideIdx(sIdx);
+                                  setSelectedPhraseIdx(null);
+                                  seekTo(0);
+                                }}
+                                title={`Slide ${sIdx + 1} (${s.groupName || "Slide"}): ${formatMmSs(startSec, true)} – ${formatMmSs(endSec, true)}`}
+                              >
+                                <span className="ms-song-pin-head">
+                                  {isActivePin ? sIdx + 1 : ""}
+                                </span>
+                                <span className="ms-song-pin-stem" />
+                              </button>
+                              {isActivePin && endPct > leftPct + 0.4 && (
+                                <span
+                                  className="ms-song-pin-end"
+                                  style={{ left: `${endPct}%` }}
+                                  title={`Akhir Slide ${sIdx + 1}: ${formatMmSs(endSec, true)}`}
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Classic thin horizontal progress slider rail */}
+                      <div className="ms-song-slider-rail">
+                        {/* Subtle color tint between each slide's start and end pins */}
+                        {songSlides.map((s, sIdx) => {
+                          const startSec = Math.max(0, Number(s?.audioStartSec ?? 0));
+                          const durSec = Math.max(1.2, Number(s?.totalDurationSec || 4.0));
+                          const endSec = Math.min(totalAudioDur, startSec + durSec);
+                          const leftPct = Math.max(0, Math.min(99.5, (startSec / totalAudioDur) * 100));
+                          const widthPct = Math.max(
+                            0.6,
+                            Math.min(100 - leftPct, ((endSec - startSec) / totalAudioDur) * 100)
+                          );
+                          const isActiveBand = sIdx === activeSlideIdx;
+                          return (
+                            <div
+                              key={`band-${s.slideId || sIdx}`}
+                              className={`ms-song-pin-band ${isActiveBand ? "active" : ""}`}
+                              style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                            />
+                          );
+                        })}
+
+                        {/* Played progress fill */}
+                        <div className="ms-song-slider-fill" style={{ width: `${playheadPct}%` }} />
+
+                        {/* Classic circular slider thumb */}
+                        <div className="ms-song-slider-thumb" style={{ left: `${playheadPct}%` }} />
+                      </div>
+                    </div>
+
+                    <span className="ms-audio-time">
+                      {formatMmSs(fullAudioTime)} / {formatMmSs(totalAudioDur)}
+                    </span>
+                  </div>
+                );
+              })()}
+            </div>
+          </section>
+        </main>
+
+        {/* RIGHT: Property Inspector */}
+        <aside className="ms-panel ms-panel-right">
+          <div className="ms-panel-header">
+            <span>Inspector Properti</span>
+          </div>
+          <div className="ms-scroll">
+            {!activeSlide ? (
+              <div style={{ fontSize: 12, color: "#64748b" }}>Pilih slide untuk mengedit properti animasi.</div>
+            ) : (
+              <>
+                {/* Style Pack & Layout */}
+                <div className="ms-prop-section">
+                  <div className="ms-prop-title">Style Pack & Layout</div>
+                  <div className="ms-field">
+                    <label className="ms-label"><span>Style Pack (Seluruh Lagu)</span></label>
+                    <FavoriteSelect
+                      value={activeSong?.stylePackId || "worship-cinema-glow"}
+                      onChange={(val) => handleApplyPackToSong(val)}
+                      categories={stylePackSelectData.categories}
+                      itemsById={stylePackSelectData.itemsById}
+                      favoriteIds={favorites.stylePack || []}
+                      onToggleFavorite={(id) => toggleFavorite("stylePack", id)}
+                      ariaLabel="Pilih Style Pack"
+                      previewMode="motion"
+                      previewOptions={{ field: "stylePack", activeSlide, selectedPhraseIdx, previewBg }}
+                    />
+                  </div>
+                  <div className="ms-field">
+                    <label className="ms-label"><span>Layout Slide Ini</span></label>
+                    <FavoriteSelect
+                      value={activeSlide.layoutMode}
+                      onChange={(val) => updateActiveSlide((s) => ({ ...s, layoutMode: val }))}
+                      categories={layoutSelectData.categories}
+                      itemsById={layoutSelectData.itemsById}
+                      favoriteIds={favorites.layout || []}
+                      onToggleFavorite={(id) => toggleFavorite("layout", id)}
+                      ariaLabel="Pilih Layout Slide"
+                      previewMode="motion"
+                      previewOptions={{ field: "layout", activeSlide, selectedPhraseIdx, previewBg }}
+                    />
+                  </div>
+                  <div className="ms-field">
+                    <label className="ms-label"><span>Klik Kata untuk Hero Word (Aksen)</span></label>
+                    <div className="ms-word-pills">
+                      {(activeSlide.phrases || []).map((p, pIdx) =>
+                        (p.words || []).map((w, wIdx) => (
+                          <button
+                            key={w.id || `${pIdx}-${wIdx}`}
+                            className={`ms-word-pill ${w.isHero ? "hero" : ""}`}
+                            onClick={() =>
+                              updateActiveSlide((s) => ({
+                                ...s,
+                                phrases: s.phrases.map((ph, pi) =>
+                                  pi !== pIdx
+                                    ? ph
+                                    : {
+                                        ...ph,
+                                        words: ph.words.map((wd, wi) =>
+                                          wi !== wIdx ? wd : { ...wd, isHero: !wd.isHero }
+                                        )
+                                      }
+                                )
+                              }))
+                            }
+                          >
+                            {w.isHero ? "★ " : ""}{w.text}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Typography (Global or Selected Independent Line) */}
+                <div className="ms-prop-section">
+                  <div className="ms-prop-title">Tipografi</div>
+
+                  <div className="ms-field">
+                    <label className="ms-label"><span>Font Utama</span></label>
+                    <FavoriteSelect
+                      value={effectiveTypo?.fontFamily || "Montserrat"}
+                      onChange={(val) => updateTargetTypography({ fontFamily: val })}
+                      categories={fontSelectData.categories}
+                      itemsById={fontSelectData.itemsById}
+                      favoriteIds={favorites.font || []}
+                      onToggleFavorite={(id) => toggleFavorite("font", id)}
+                      ariaLabel="Pilih Font Utama"
+                      previewMode="motion"
+                      previewOptions={{ field: "font", activeSlide, selectedPhraseIdx, previewBg }}
+                    />
+                  </div>
+
+                  <div className="ms-field-row">
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Ukuran</span>
+                        <EditableNumberValue
+                          value={effectiveTypo?.fontSize || 96}
+                          min={42}
+                          max={220}
+                          step={1}
+                          unit="px"
+                          onChange={(val) => updateTargetTypography({ fontSize: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={42}
+                        max={220}
+                        value={effectiveTypo?.fontSize || 96}
+                        onChange={(e) => updateTargetTypography({ fontSize: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Hero Scale</span>
+                        <EditableNumberValue
+                          value={effectiveTypo?.heroScale || 1.4}
+                          min={1}
+                          max={2.6}
+                          step={0.05}
+                          decimals={2}
+                          unit="x"
+                          onChange={(val) => updateTargetTypography({ heroScale: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={1}
+                        max={2.6}
+                        step={0.05}
+                        value={effectiveTypo?.heroScale || 1.4}
+                        onChange={(e) => updateTargetTypography({ heroScale: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="ms-field-row">
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Lebar (Scale X)</span>
+                        <EditableNumberValue
+                          value={effectiveTypo?.scaleX || 1}
+                          min={0.6}
+                          max={1.6}
+                          step={0.02}
+                          factor={100}
+                          unit="%"
+                          onChange={(val) => updateTargetTypography({ scaleX: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={0.6}
+                        max={1.6}
+                        step={0.02}
+                        value={effectiveTypo?.scaleX || 1}
+                        onChange={(e) => updateTargetTypography({ scaleX: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Tinggi (Scale Y)</span>
+                        <EditableNumberValue
+                          value={effectiveTypo?.scaleY || 1}
+                          min={0.6}
+                          max={1.6}
+                          step={0.02}
+                          factor={100}
+                          unit="%"
+                          onChange={(val) => updateTargetTypography({ scaleY: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={0.6}
+                        max={1.6}
+                        step={0.02}
+                        value={effectiveTypo?.scaleY || 1}
+                        onChange={(e) => updateTargetTypography({ scaleY: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="ms-field-row">
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Tracking</span>
+                        <EditableNumberValue
+                          value={effectiveTypo?.letterSpacing ?? 2}
+                          min={-4}
+                          max={30}
+                          step={1}
+                          unit="px"
+                          onChange={(val) => updateTargetTypography({ letterSpacing: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={-4}
+                        max={30}
+                        value={effectiveTypo?.letterSpacing ?? 2}
+                        onChange={(e) => updateTargetTypography({ letterSpacing: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Line Height</span>
+                        <EditableNumberValue
+                          value={effectiveTypo?.lineHeight ?? 1.1}
+                          min={0.8}
+                          max={1.7}
+                          step={0.02}
+                          decimals={2}
+                          onChange={(val) => updateTargetTypography({ lineHeight: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={0.8}
+                        max={1.7}
+                        step={0.02}
+                        value={effectiveTypo?.lineHeight ?? 1.1}
+                        onChange={(e) => updateTargetTypography({ lineHeight: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="ms-field">
+                    <label className="ms-label">
+                      <span>Warna Teks</span>
+                      <span style={{ fontFamily: "monospace", color: "var(--muted-foreground)" }}>{effectiveTypo?.color}</span>
+                    </label>
+                    <div className="ms-color-row">
+                      <input
+                        className="ms-color-input"
+                        type="color"
+                        value={effectiveTypo?.color || "#ffffff"}
+                        onChange={(e) => updateTargetTypography({ color: e.target.value })}
+                      />
+                      <div className="ms-swatches">
+                        {COLOR_SWATCHES.map((hex) => (
+                          <button
+                            key={`tc-${hex}`}
+                            type="button"
+                            className="ms-swatch"
+                            style={{ background: hex }}
+                            onClick={() => updateTargetTypography({ color: hex })}
+                            title={`Warna Teks: ${hex}`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="ms-field">
+                    <label className="ms-label">
+                      <span>Warna Hero (Kata ★)</span>
+                      <span style={{ fontFamily: "monospace", color: "var(--muted-foreground)" }}>{effectiveTypo?.accentColor}</span>
+                    </label>
+                    <div className="ms-color-row">
+                      <input
+                        className="ms-color-input"
+                        type="color"
+                        value={effectiveTypo?.accentColor || "#facc15"}
+                        onChange={(e) => updateTargetTypography({ accentColor: e.target.value })}
+                      />
+                      <div className="ms-swatches">
+                        {COLOR_SWATCHES.map((hex) => (
+                          <button
+                            key={`hc-${hex}`}
+                            type="button"
+                            className="ms-swatch"
+                            style={{ background: hex }}
+                            onClick={() => updateTargetTypography({ accentColor: hex })}
+                            title={`Warna Hero: ${hex}`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Animation & Effects */}
+                <div className="ms-prop-section">
+                  <div className="ms-prop-title">Animasi & Efek</div>
+                  <div className="ms-field">
+                    <label className="ms-label"><span>Animasi Masuk</span></label>
+                    <FavoriteSelect
+                      value={effectiveAnim?.entranceType || "blur-rise"}
+                      onChange={(nextEntrance) => {
+                        const legacy = getLegacyPresetByEntranceId(nextEntrance);
+                        updateTargetAnimation(
+                          {
+                            entranceType: nextEntrance,
+                            ...(legacy ? { unit: mapLegacyTargetToUnit(legacy.target) } : {})
+                          },
+                          { autoReplay: true }
+                        );
+                      }}
+                      categories={entranceSelectData.categories}
+                      itemsById={entranceSelectData.itemsById}
+                      favoriteIds={favorites.entrance || []}
+                      onToggleFavorite={(id) => toggleFavorite("entrance", id)}
+                      ariaLabel="Pilih Animasi Masuk"
+                      previewMode="motion"
+                      previewOptions={{ field: "entrance", activeSlide, selectedPhraseIdx, previewBg }}
+                    />
+                  </div>
+
+                  <div className="ms-field">
+                    <label className="ms-label"><span>Unit Animasi</span></label>
+                    <select
+                      className="ms-select"
+                      value={effectiveAnim?.unit || "word"}
+                      onChange={(e) =>
+                        updateTargetAnimation({ unit: e.target.value }, { autoReplay: true })
+                      }
+                    >
+                      <option value="char">Per Karakter (Huruf)</option>
+                      <option value="word">Per Kata</option>
+                      <option value="line">Per Baris</option>
+                    </select>
+                  </div>
+                  <div className="ms-field-row">
+                    <div className="ms-field">
+                      <label className="ms-label"><span>Easing Graph</span></label>
+                      <FavoriteSelect
+                        value={effectiveAnim?.easing || "snappy-pop"}
+                        onChange={(val) =>
+                          updateTargetAnimation({ easing: val }, { autoReplay: true })
+                        }
+                        categories={easingSelectData.categories}
+                        itemsById={easingSelectData.itemsById}
+                        favoriteIds={favorites.easing || []}
+                        onToggleFavorite={(id) => toggleFavorite("easing", id)}
+                        ariaLabel="Pilih Easing Graph"
+                        previewMode="motion"
+                        previewOptions={{ field: "easing", activeSlide, selectedPhraseIdx, previewBg }}
+                      />
+                    </div>
+                    <div className="ms-field">
+                      <label className="ms-label"><span>Idle Expression</span></label>
+                      <FavoriteSelect
+                        value={activeSlide.idle?.type || "none"}
+                        onChange={(val) =>
+                          updateActiveSlide((s) => ({
+                            ...s,
+                            idle: { ...(s.idle || { intensity: 0.35 }), type: val }
+                          }))
+                        }
+                        categories={idleSelectData.categories}
+                        itemsById={idleSelectData.itemsById}
+                        favoriteIds={favorites.idle || []}
+                        onToggleFavorite={(id) => toggleFavorite("idle", id)}
+                        ariaLabel="Pilih Idle Expression"
+                        previewMode="motion"
+                        previewOptions={{ field: "idle", activeSlide, selectedPhraseIdx, previewBg }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="ms-field-row">
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Deep Glow</span>
+                        <EditableNumberValue
+                          value={effectiveEffects?.glowIntensity ?? 0}
+                          min={0}
+                          max={70}
+                          step={1}
+                          onChange={(val) => updateTargetEffects({ glowIntensity: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={0}
+                        max={70}
+                        value={effectiveEffects?.glowIntensity ?? 0}
+                        onChange={(e) => updateTargetEffects({ glowIntensity: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>RGB Split</span>
+                        <EditableNumberValue
+                          value={effectiveEffects?.rgbSplit ?? 0}
+                          min={0}
+                          max={14}
+                          step={0.5}
+                          decimals={1}
+                          unit="px"
+                          onChange={(val) => updateTargetEffects({ rgbSplit: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={0}
+                        max={14}
+                        step={0.5}
+                        value={effectiveEffects?.rgbSplit ?? 0}
+                        onChange={(e) => updateTargetEffects({ rgbSplit: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="ms-field-row">
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Turbulent</span>
+                        <EditableNumberValue
+                          value={effectiveEffects?.turbulenceAmount ?? 0}
+                          min={0}
+                          max={45}
+                          step={1}
+                          onChange={(val) => updateTargetEffects({ turbulenceAmount: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={0}
+                        max={45}
+                        value={effectiveEffects?.turbulenceAmount ?? 0}
+                        onChange={(e) => updateTargetEffects({ turbulenceAmount: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Echo Stack</span>
+                        <EditableNumberValue
+                          value={effectiveEffects?.echoCount ?? 0}
+                          min={0}
+                          max={4}
+                          step={1}
+                          onChange={(val) => updateTargetEffects({ echoCount: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={0}
+                        max={4}
+                        value={effectiveEffects?.echoCount ?? 0}
+                        onChange={(e) => updateTargetEffects({ echoCount: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="ms-field-row">
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Metallic Sheen</span>
+                        <EditableNumberValue
+                          value={effectiveEffects?.sheenIntensity || 0}
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          factor={100}
+                          unit="%"
+                          onChange={(val) => updateTargetEffects({ sheenIntensity: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={effectiveEffects?.sheenIntensity || 0}
+                        onChange={(e) => updateTargetEffects({ sheenIntensity: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Motion Blur</span>
+                        <EditableNumberValue
+                          value={effectiveEffects?.motionBlur || 0}
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          factor={100}
+                          unit="%"
+                          onChange={(val) => updateTargetEffects({ motionBlur: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={effectiveEffects?.motionBlur || 0}
+                        onChange={(e) => updateTargetEffects({ motionBlur: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+                  <div className="ms-field-row">
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Light Rays</span>
+                        <EditableNumberValue
+                          value={effectiveEffects?.lightRays || 0}
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          factor={100}
+                          unit="%"
+                          onChange={(val) => updateTargetEffects({ lightRays: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={effectiveEffects?.lightRays || 0}
+                        onChange={(e) => updateTargetEffects({ lightRays: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="ms-field">
+                      <label className="ms-label">
+                        <span>Energy Sparks</span>
+                        <EditableNumberValue
+                          value={effectiveEffects?.accentSparks || 0}
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          factor={100}
+                          unit="%"
+                          onChange={(val) => updateTargetEffects({ accentSparks: val })}
+                        />
+                      </label>
+                      <input
+                        className="ms-range"
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={effectiveEffects?.accentSparks || 0}
+                        onChange={(e) => updateTargetEffects({ accentSparks: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+          {activeSong && activeSlide && (
+            <div className="ms-panel-footer">
+              <button
+                type="button"
+                className="ms-btn ms-btn-primary ms-apply-all-btn"
+                onClick={handleApplyActiveSlideSettingsToAll}
+                disabled={renderBusy || (activeSong.slides?.length || 0) <= 1}
+                title="Salin seluruh pengaturan tipografi, layout, animasi, efek, dan idle slide ini ke semua slide lain tanpa mengubah teks atau timing audio"
+              >
+                ✨ Terapkan ke Semua Slide
+              </button>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {isDraggingAudio && (
+        <div className="ms-audio-dropzone">
+          <div className="ms-audio-dropzone-box">
+            🎵 Lepaskan file audio di sini untuk sinkronisasi Whisper &amp; BPM
+            <small>Mendukung MP3, M4A, WAV, FLAC, OGG, AAC, OPUS, WMA, AIFF, MP4, MOV, WebM</small>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden synced HTML5 audio player for per-slide editing & full-song preview */}
+      <audio
+        ref={audioRef}
+        src={activeSong?.audioUrl || undefined}
+        preload="auto"
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) setFullAudioDuration(d);
+        }}
+        onTimeUpdate={(e) => {
+          const el = e.currentTarget;
+          const cur = el.currentTime || 0;
+
+          // Strictly clamp audio to the active slide's [start .. end] whenever NOT in full-song playback mode
+          if (!fullAudioPlayingRef.current) {
+            const curSong = songsRef.current.find((s) => s.songId === activeSongIdRef.current);
+            const curSlide = curSong?.slides?.[activeSlideIdxRef.current] || null;
+            if (curSlide) {
+              const slideStart = Math.max(0, Number(curSlide.audioStartSec || 0));
+              const slideDur = Math.max(1.2, Number(curSlide.totalDurationSec || 4.5));
+              const slideEnd = slideStart + slideDur;
+              if (cur >= slideEnd - 0.04) {
+                if (isLoopingRef.current) {
+                  try {
+                    el.currentTime = slideStart;
+                  } catch (_) {}
+                  currentTimeRef.current = 0;
+                  setFullAudioTime(slideStart);
+                  return;
+                }
+                try {
+                  el.pause();
+                  el.currentTime = slideEnd;
+                } catch (_) {}
+                currentTimeRef.current = slideDur;
+                setFullAudioTime(slideEnd);
+                if (isPlayingRef.current) setIsPlaying(false);
+                return;
+              }
+            }
+          }
+
+          if (fullAudioPlayingRef.current || isPlayingRef.current) {
+            setFullAudioTime(cur);
+          }
+        }}
+        onEnded={() => {
+          if (fullAudioPlaying) setFullAudioPlaying(false);
+        }}
+        style={{ display: "none" }}
+      />
+
+      {exportModalOpen &&
+        createPortal(
+          <div
+            className="ms-modal-backdrop"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setExportModalOpen(false);
+            }}
+          >
+            <div className="ms-modal-card" role="dialog" aria-modal="true" aria-label="Export Paket Lagu">
+              <div className="ms-modal-header">
+                <h3>Export Paket Lagu (.lyricpack)</h3>
+                <button
+                  type="button"
+                  className="ms-modal-close"
+                  onClick={() => setExportModalOpen(false)}
+                  aria-label="Tutup"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="ms-modal-body">
+                <div className="ms-field" style={{ marginBottom: 10 }}>
+                  <label className="ms-label">
+                    <span>Nama File Paket</span>
+                  </label>
+                  <input
+                    type="text"
+                    className="ms-modal-input"
+                    value={exportPackName}
+                    onChange={(e) => setExportPackName(e.target.value)}
+                    placeholder="Contoh: Paket_Ibadah_Minggu"
+                  />
+                </div>
+
+                <div className="ms-modal-select-bar">
+                  <span>
+                    Terpilih: <b>{exportSelectedIds.length}</b> dari {songs.length} lagu
+                  </span>
+                  <div className="ms-modal-select-actions">
+                    <button
+                      type="button"
+                      className="ms-btn ms-btn-sm"
+                      onClick={() => setExportSelectedIds(songs.map((s) => s.songId))}
+                    >
+                      Pilih Semua
+                    </button>
+                    <button
+                      type="button"
+                      className="ms-btn ms-btn-sm"
+                      onClick={() => setExportSelectedIds([])}
+                    >
+                      Bersihkan
+                    </button>
+                  </div>
+                </div>
+
+                <div className="ms-modal-song-list">
+                  {songs.map((song) => {
+                    const checked = exportSelectedIds.includes(song.songId);
+                    return (
+                      <label
+                        key={song.songId}
+                        className={`ms-modal-song-row ${checked ? "checked" : ""}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            setExportSelectedIds((prev) =>
+                              prev.includes(song.songId)
+                                ? prev.filter((id) => id !== song.songId)
+                                : [...prev, song.songId]
+                            );
+                          }}
+                        />
+                        <span className="ms-modal-song-title">{song.title}</span>
+                        <span className="ms-modal-song-meta">
+                          {song.slides?.length || 0} slide
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="ms-modal-footer">
+                <button
+                  type="button"
+                  className="ms-btn ms-btn-sm"
+                  onClick={() => setExportModalOpen(false)}
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  className="ms-btn ms-btn-sm ms-btn-primary"
+                  disabled={exportSelectedIds.length === 0}
+                  onClick={() =>
+                    handleExportPack({
+                      customSongIds: exportSelectedIds,
+                      customPackName: exportPackName
+                    })
+                  }
+                >
+                  Export {exportSelectedIds.length} Lagu (.lyricpack)
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {toastMsg && <div className="ms-toast">{toastMsg}</div>}
+    </div>
+  );
+}

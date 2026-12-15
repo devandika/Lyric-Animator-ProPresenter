@@ -6,6 +6,7 @@ import { animate, cubicBezier } from "motion/react";
  */
 export const ANIMATION_CATEGORIES = [
   { id: "worship", label: "⭐ Favorit Ibadah" },
+  { id: "vanoworship", label: "🎥 VanoWorship Studio (20 Curated)" },
   { id: "enchanted", label: "🎞️ Enchanted Media (20 Essential)" },
   { id: "per-character", label: "✨ Per-Huruf (Letter Reveals)" },
   { id: "per-word", label: "💬 Per-Kata (Word Kinetic)" },
@@ -40,20 +41,19 @@ export const ANIMATION_PRESETS = {
     category: "worship",
     name: "Smooth Slide Up (Modern Clean)",
     target: "per-word",
-    maskClip: true,
     enter: {
       durationMs: 600,
       staggerMs: 24,
       easing: [0.25, 1, 0.5, 1],
-      from: { opacity: 1, x: 0, y: "120%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: 38, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 380,
       staggerMs: 12,
       easing: [0.42, 0, 0.88, 0.18],
-      from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "-122%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: -34, scale: 1, blur: 0 }
     }
   },
   "dynamic-pop": {
@@ -124,20 +124,19 @@ export const ANIMATION_PRESETS = {
     category: "per-character",
     name: "Per-Character Rise (Crisp tvOS)",
     target: "per-character",
-    maskClip: true,
     enter: {
       durationMs: 700,
       staggerMs: 24,
       easing: [0.2, 0.8, 0.2, 1],
-      from: { opacity: 1, x: 0, y: "120%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: 34, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 420,
       staggerMs: 14,
       easing: [0.45, 0, 0.88, 0.18],
-      from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "-122%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: -30, scale: 1, blur: 0 }
     }
   },
   "bottom-up-letters": {
@@ -145,20 +144,19 @@ export const ANIMATION_PRESETS = {
     category: "per-character",
     name: "Bottom-Up Letters (Tangga Naik)",
     target: "per-character",
-    maskClip: true,
     enter: {
       durationMs: 400,
       staggerMs: 88,
       easing: [0.18, 1, 0.32, 1],
-      from: { opacity: 1, x: 0, y: "122%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: 40, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 300,
       staggerMs: 28,
       easing: [0.45, 0, 0.88, 0.18],
-      from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "-124%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: -34, scale: 1, blur: 0 }
     }
   },
   "top-down-letters": {
@@ -166,20 +164,19 @@ export const ANIMATION_PRESETS = {
     category: "per-character",
     name: "Top-Down Letters (Tangga Turun)",
     target: "per-character",
-    maskClip: true,
     enter: {
       durationMs: 400,
       staggerMs: 88,
       easing: [0.18, 1, 0.32, 1],
-      from: { opacity: 1, x: 0, y: "-122%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: -40, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 300,
       staggerMs: 28,
       easing: [0.45, 0, 0.88, 0.18],
-      from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "124%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: 34, scale: 1, blur: 0 }
     }
   },
   "stagger-from-center": {
@@ -294,20 +291,19 @@ export const ANIMATION_PRESETS = {
     category: "per-word",
     name: "Blur Out Up (Melayang Halus)",
     target: "per-word",
-    maskClip: true,
     enter: {
       durationMs: 560,
       staggerMs: 28,
       easing: [0.22, 1, 0.36, 1],
-      from: { opacity: 1, x: 0, y: "120%", scale: 1, blur: 6 },
-      to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: 38, scale: 1, blur: 6 },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 480,
       staggerMs: 24,
       easing: [0.45, 0, 0.88, 0.18],
-      from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "-122%", scale: 1, blur: 8 }
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: -36, scale: 1, blur: 8 }
     }
   },
   "depth-parallax-words": {
@@ -398,20 +394,19 @@ export const ANIMATION_PRESETS = {
     category: "per-word",
     name: "Short Slide Down (Jatuh Lembut Dari Atas)",
     target: "per-word",
-    maskClip: true,
     enter: {
       durationMs: 520,
       staggerMs: 45,
       easing: [0.2, 0.8, 0.2, 1],
-      from: { opacity: 1, x: 0, y: "-120%", scale: 0.992, blur: 2.4 },
-      to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: -36, scale: 0.992, blur: 2.4 },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 320,
       staggerMs: 15,
       easing: [0.42, 0, 0.88, 0.18],
-      from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "122%", scale: 1, blur: 1.2 }
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: 34, scale: 1, blur: 1.2 }
     }
   },
 
@@ -421,20 +416,19 @@ export const ANIMATION_PRESETS = {
     category: "per-line",
     name: "Mask Reveal Up (Per Baris Terbuka ke Atas)",
     target: "per-line",
-    maskClip: true,
     enter: {
       durationMs: 760,
       staggerMs: 90,
       easing: [0.22, 1, 0.36, 1],
-      from: { opacity: 1, x: 0, y: "120%", scale: 1, blur: 4 },
-      to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: 44, scale: 1, blur: 5 },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 520,
       staggerMs: 70,
       easing: [0.45, 0, 0.88, 0.18],
-      from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "-122%", scale: 1, blur: 4 }
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: -38, scale: 1, blur: 5 }
     }
   },
   "line-by-line-slide": {
@@ -525,20 +519,19 @@ export const ANIMATION_PRESETS = {
     category: "whole",
     name: "Scale Down Fade (Turun Halus Elegan)",
     target: "whole",
-    maskClip: true,
     enter: {
       durationMs: 520,
       staggerMs: 0,
       easing: [0.22, 1, 0.36, 1],
-      from: { opacity: 1, x: 0, y: "-118%", scale: 1.12, blur: 0 },
-      to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: -32, scale: 1.12, blur: 0 },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 380,
       staggerMs: 0,
       easing: [0.45, 0, 0.88, 0.18],
-      from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "118%", scale: 0.92, blur: 0 }
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: 28, scale: 0.92, blur: 0 }
     }
   },
   "fade-through": {
@@ -692,22 +685,21 @@ export const ANIMATION_PRESETS = {
   "enchanted-conveyor": {
     id: "enchanted-conveyor",
     category: "enchanted",
-    name: "Conveyor (Naik Dari Mask Bawah)",
+    name: "Conveyor (Naik Halus Dari Bawah)",
     target: "per-character",
-    maskClip: true,
     enter: {
       durationMs: 740,
       staggerMs: 24,
       easing: [0.22, 1, 0.36, 1],
-      from: { opacity: 1, x: 0, y: "122%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: 42, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     },
     exit: {
       durationMs: 440,
       staggerMs: 14,
       easing: [0.45, 0, 0.88, 0.18],
-      from: { opacity: 1, x: 0, y: "0%", scale: 1, blur: 0 },
-      to: { opacity: 1, x: 0, y: "-124%", scale: 1, blur: 0 }
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 1, x: 0, y: -38, scale: 1, blur: 0 }
     }
   },
   "enchanted-elastic": {
@@ -864,20 +856,19 @@ export const ANIMATION_PRESETS = {
     category: "enchanted",
     name: "Peak Up (Mengintip Miring Dari Bawah)",
     target: "per-character",
-    maskClip: true,
     enter: {
       durationMs: 760,
       staggerMs: 22,
       easing: [0.22, 1, 0.36, 1],
-      from: { opacity: 1, x: 0, y: "122%", scale: 1, rotate: 28, origin: "bottom left", blur: 0 },
-      to: { opacity: 1, x: 0, y: "0%", scale: 1, rotate: 0, origin: "bottom left", blur: 0 }
+      from: { opacity: 1, x: 0, y: 40, scale: 1, rotate: 24, origin: "bottom left", blur: 0 },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, rotate: 0, origin: "bottom left", blur: 0 }
     },
     exit: {
       durationMs: 420,
       staggerMs: 14,
       easing: [0.45, 0, 0.88, 0.18],
-      from: { opacity: 1, x: 0, y: "0%", scale: 1, rotate: 0, origin: "bottom left", blur: 0 },
-      to: { opacity: 1, x: 0, y: "124%", scale: 1, rotate: -22, origin: "bottom left", blur: 0 }
+      from: { opacity: 1, x: 0, y: 0, scale: 1, rotate: 0, origin: "bottom left", blur: 0 },
+      to: { opacity: 1, x: 0, y: 36, scale: 1, rotate: -18, origin: "bottom left", blur: 0 }
     }
   },
   "enchanted-radiate": {
@@ -1028,6 +1019,537 @@ export const ANIMATION_PRESETS = {
       from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
       to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
     }
+  },
+
+  // === VanoWorship Studio (20 Curated) ===
+  // -- Cinematic & Worship (6) --
+  "vano-optical-blur": {
+    id: "vano-optical-blur",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Optical Focus Blur (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.24,
+    enter: {
+      durationMs: 920,
+      staggerMs: 70,
+      easing: [0.16, 1, 0.3, 1],
+      from: { opacity: 0, x: 0, y: 10, scale: 0.985, blur: 14 },
+      extraKeyframes: [
+        { offset: 0.55, opacity: 1, blur: 3.5 },
+        { offset: 0.82, opacity: 1, blur: 1 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
+    },
+    exit: {
+      durationMs: 520,
+      staggerMs: 36,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      extraKeyframes: [
+        { offset: 0.45, opacity: 0.85, blur: 3.5 }
+      ],
+      to: { opacity: 0, x: 0, y: -10, scale: 1.015, blur: 12 }
+    }
+  },
+  "vano-top-center-fade": {
+    id: "vano-top-center-fade",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Top Center Radial Fade (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.22,
+    enter: {
+      durationMs: 950,
+      staggerMs: 65,
+      easing: [0.23, 1, 0.32, 1],
+      from: { opacity: 0, x: 0, y: 0, scale: 1, maskSpread: "0%" },
+      extraKeyframes: [
+        { offset: 0.22, opacity: 1 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, scale: 1, maskSpread: "220%" }
+    },
+    exit: {
+      durationMs: 480,
+      staggerMs: 30,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, scale: 1, maskSpread: "220%" },
+      extraKeyframes: [
+        { offset: 0.72, opacity: 0.85 }
+      ],
+      to: { opacity: 0, x: 0, y: 0, scale: 1, maskSpread: "0%" }
+    }
+  },
+  "vano-anamorphic-focus": {
+    id: "vano-anamorphic-focus",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Anamorphic Lens Focus (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.24,
+    enter: {
+      durationMs: 880,
+      staggerMs: 60,
+      easing: [0.16, 1, 0.3, 1],
+      from: { opacity: 0, x: 0, y: 0, scaleX: 1.24, scaleY: 0.9, blur: 10 },
+      extraKeyframes: [
+        { offset: 0.52, opacity: 1, blur: 2.5 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, scaleX: 1, scaleY: 1, blur: 0 }
+    },
+    exit: {
+      durationMs: 480,
+      staggerMs: 32,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, scaleX: 1, scaleY: 1, blur: 0 },
+      to: { opacity: 0, x: 0, y: 0, scaleX: 1.18, scaleY: 0.92, blur: 10 }
+    }
+  },
+  "vano-ethereal-mist": {
+    id: "vano-ethereal-mist",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Ethereal Mist Drift (Vano)",
+    target: "per-word",
+    allowOpacityFade: true,
+    staggerShare: 0.26,
+    enter: {
+      durationMs: 920,
+      staggerMs: 26,
+      easing: [0.23, 1, 0.32, 1],
+      from: { opacity: 0, x: -12, y: 20, scale: 0.98, blur: 12 },
+      extraKeyframes: [
+        { offset: 0.58, opacity: 0.9, blur: 2.5 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
+    },
+    exit: {
+      durationMs: 500,
+      staggerMs: 14,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 0, x: 14, y: -16, scale: 1.02, blur: 10 }
+    }
+  },
+  "vano-silk-fade": {
+    id: "vano-silk-fade",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Silk Fade (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.22,
+    enter: {
+      durationMs: 900,
+      staggerMs: 60,
+      easing: [0.23, 1, 0.32, 1],
+      from: { opacity: 0, x: 0, y: 8, scale: 1, blur: 0 },
+      extraKeyframes: [
+        { offset: 0.65, opacity: 0.83 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
+    },
+    exit: {
+      durationMs: 480,
+      staggerMs: 32,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      extraKeyframes: [
+        { offset: 0.4, opacity: 0.72 }
+      ],
+      to: { opacity: 0, x: 0, y: -8, scale: 1, blur: 0 }
+    }
+  },
+  "vano-deep-breath": {
+    id: "vano-deep-breath",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Deep Breath Scale (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.24,
+    enter: {
+      durationMs: 920,
+      staggerMs: 65,
+      easing: [0.23, 1, 0.32, 1],
+      from: { opacity: 0, x: 0, y: 0, scale: 0.92, blur: 0 },
+      extraKeyframes: [
+        { offset: 0.64, opacity: 1, scale: 1.035 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
+    },
+    exit: {
+      durationMs: 480,
+      staggerMs: 32,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 0, x: 0, y: 0, scale: 0.94, blur: 0 }
+    }
+  },
+
+  // -- Kinetic & Masking (5) --
+  "vano-baseline-masked-rise": {
+    id: "vano-baseline-masked-rise",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Baseline Rise (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.26,
+    enter: {
+      durationMs: 780,
+      staggerMs: 70,
+      easing: [0.23, 1, 0.32, 1],
+      from: { opacity: 0, x: 0, y: 44, scale: 1, blur: 4 },
+      extraKeyframes: [
+        { offset: 0.52, opacity: 0.85, blur: 1 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
+    },
+    exit: {
+      durationMs: 440,
+      staggerMs: 36,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 0, x: 0, y: -36, scale: 1, blur: 4 }
+    }
+  },
+  "vano-top-curtain-drop": {
+    id: "vano-top-curtain-drop",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Top Curtain Drop (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.26,
+    enter: {
+      durationMs: 780,
+      staggerMs: 70,
+      easing: [0.23, 1, 0.32, 1],
+      from: { opacity: 0, x: 0, y: -40, scale: 1, blur: 4 },
+      extraKeyframes: [
+        { offset: 0.52, opacity: 0.85, blur: 1 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 }
+    },
+    exit: {
+      durationMs: 440,
+      staggerMs: 36,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, scale: 1, blur: 0 },
+      to: { opacity: 0, x: 0, y: 36, scale: 1, blur: 4 }
+    }
+  },
+  "vano-diagonal-slash": {
+    id: "vano-diagonal-slash",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Diagonal Slash Wipe (Vano)",
+    target: "per-line",
+    staggerShare: 0.26,
+    enter: {
+      durationMs: 780,
+      staggerMs: 70,
+      easing: [0.23, 1, 0.32, 1],
+      from: { opacity: 1, x: 0, y: 0, scale: 1, clipPath: "polygon(-5% -15%, -5% -15%, -25% 115%, -25% 115%)" },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, clipPath: "polygon(-5% -15%, 125% -15%, 105% 115%, -25% 115%)" }
+    },
+    exit: {
+      durationMs: 440,
+      staggerMs: 36,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, scale: 1, clipPath: "polygon(-5% -15%, 125% -15%, 105% 115%, -25% 115%)" },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, clipPath: "polygon(125% -15%, 125% -15%, 105% 115%, 105% 115%)" }
+    }
+  },
+  "vano-center-split": {
+    id: "vano-center-split",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Center Split Reveal (Vano)",
+    target: "per-line",
+    staggerShare: 0.24,
+    enter: {
+      durationMs: 760,
+      staggerMs: 65,
+      easing: [0.23, 1, 0.32, 1],
+      from: { opacity: 1, x: 0, y: 0, scale: 1, clipPath: "inset(-20% 50% -20% 50%)" },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, clipPath: "inset(-20% -20% -20% -20%)" }
+    },
+    exit: {
+      durationMs: 440,
+      staggerMs: 36,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, scale: 1, clipPath: "inset(-20% -20% -20% -20%)" },
+      to: { opacity: 1, x: 0, y: 0, scale: 1, clipPath: "inset(-20% 50% -20% 50%)" }
+    }
+  },
+  "vano-skewed-cascade": {
+    id: "vano-skewed-cascade",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Skewed Cascade Slide (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.28,
+    enter: {
+      durationMs: 780,
+      staggerMs: 75,
+      easing: [0.23, 1, 0.32, 1],
+      from: { opacity: 0, x: "-75%", y: 0, scale: 1, skewX: -22 },
+      extraKeyframes: [
+        { offset: 0.65, opacity: 1, x: "4%", y: 0, scale: 1, skewX: 4 }
+      ],
+      to: { opacity: 1, x: "0%", y: 0, scale: 1, skewX: 0 }
+    },
+    exit: {
+      durationMs: 440,
+      staggerMs: 36,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: "0%", y: 0, scale: 1, skewX: 0 },
+      to: { opacity: 0, x: "65%", y: 0, scale: 1, skewX: 16 }
+    }
+  },
+
+  // -- 3D Perspective (5) --
+  "vano-3d-pull-back": {
+    id: "vano-3d-pull-back",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "3D Camera Pull-Back (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.24,
+    enter: {
+      durationMs: 920,
+      staggerMs: 65,
+      easing: [0.16, 1, 0.3, 1],
+      from: { opacity: 0, x: 0, y: 0, z: 260, perspective: 820, scale: 1, blur: 6 },
+      extraKeyframes: [
+        { offset: 0.45, opacity: 1, blur: 1 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, z: 0, perspective: 820, scale: 1, blur: 0 }
+    },
+    exit: {
+      durationMs: 480,
+      staggerMs: 32,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, z: 0, perspective: 820, scale: 1, blur: 0 },
+      to: { opacity: 0, x: 0, y: 0, z: -260, perspective: 820, scale: 1, blur: 6 }
+    }
+  },
+  "vano-3d-push-in": {
+    id: "vano-3d-push-in",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "3D Camera Push-In (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.24,
+    enter: {
+      durationMs: 920,
+      staggerMs: 65,
+      easing: [0.16, 1, 0.3, 1],
+      from: { opacity: 0, x: 0, y: 0, z: -420, perspective: 820, scale: 1, blur: 6 },
+      extraKeyframes: [
+        { offset: 0.48, opacity: 1, blur: 1 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, z: 0, perspective: 820, scale: 1, blur: 0 }
+    },
+    exit: {
+      durationMs: 480,
+      staggerMs: 32,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, z: 0, perspective: 820, scale: 1, blur: 0 },
+      to: { opacity: 0, x: 0, y: 0, z: 240, perspective: 820, scale: 1, blur: 6 }
+    }
+  },
+  "vano-3d-z-slam": {
+    id: "vano-3d-z-slam",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "3D Camera Z-Slam (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.22,
+    enter: {
+      durationMs: 860,
+      staggerMs: 60,
+      easing: [0.22, 1, 0.36, 1],
+      from: { opacity: 0, x: 0, y: 0, z: 340, perspective: 760, scale: 1 },
+      extraKeyframes: [
+        { offset: 0.62, opacity: 1, x: 0, y: 0, z: -22, perspective: 760, scale: 1 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, z: 0, perspective: 760, scale: 1 }
+    },
+    exit: {
+      durationMs: 440,
+      staggerMs: 28,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, z: 0, perspective: 760, scale: 1 },
+      to: { opacity: 0, x: 0, y: 0, z: -300, perspective: 760, scale: 1 }
+    }
+  },
+  "vano-3d-domino-flip": {
+    id: "vano-3d-domino-flip",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "3D Domino Flip Up (Vano)",
+    target: "per-word",
+    allowOpacityFade: true,
+    staggerShare: 0.26,
+    enter: {
+      durationMs: 860,
+      staggerMs: 32,
+      easing: [0.22, 1, 0.36, 1],
+      from: { opacity: 0, x: 0, y: 20, rotateX: -82, perspective: 580, origin: "50% 100%" },
+      extraKeyframes: [
+        { offset: 0.68, opacity: 1, x: 0, y: -3, rotateX: 8, perspective: 580 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, rotateX: 0, perspective: 580, origin: "50% 100%" }
+    },
+    exit: {
+      durationMs: 440,
+      staggerMs: 18,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, rotateX: 0, perspective: 580, origin: "50% 0%" },
+      to: { opacity: 0, x: 0, y: -20, rotateX: 80, perspective: 580, origin: "50% 0%" }
+    }
+  },
+  "vano-3d-isometric-tilt": {
+    id: "vano-3d-isometric-tilt",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "3D Isometric Tilt (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.24,
+    enter: {
+      durationMs: 860,
+      staggerMs: 65,
+      easing: [0.16, 1, 0.3, 1],
+      from: { opacity: 0, x: 0, y: 0, rotateX: 52, rotateY: -32, rotate: 14, perspective: 700 },
+      to: { opacity: 1, x: 0, y: 0, rotateX: 0, rotateY: 0, rotate: 0, perspective: 700 }
+    },
+    exit: {
+      durationMs: 460,
+      staggerMs: 32,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, rotateX: 0, rotateY: 0, rotate: 0, perspective: 700 },
+      to: { opacity: 0, x: 0, y: 0, rotateX: -42, rotateY: 28, rotate: -10, perspective: 700 }
+    }
+  },
+
+  // -- Impact & Praise (4) --
+  "vano-elastic-spring": {
+    id: "vano-elastic-spring",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Elastic Spring Pop (Vano)",
+    target: "per-word",
+    allowOpacityFade: true,
+    staggerShare: 0.24,
+    enter: {
+      durationMs: 900,
+      staggerMs: 28,
+      easing: [0.22, 1, 0.36, 1],
+      from: { opacity: 0, x: 0, y: 0, scale: 0.78 },
+      extraKeyframes: [
+        { offset: 0.52, opacity: 1, x: 0, y: 0, scale: 1.07 },
+        { offset: 0.78, opacity: 1, x: 0, y: 0, scale: 0.985 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, scale: 1 }
+    },
+    exit: {
+      durationMs: 420,
+      staggerMs: 14,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, scale: 1 },
+      to: { opacity: 0, x: 0, y: 0, scale: 0.76 }
+    }
+  },
+  "vano-whip-pan": {
+    id: "vano-whip-pan",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Whip Pan Motion Blur (Vano)",
+    target: "per-line",
+    allowOpacityFade: true,
+    staggerShare: 0.22,
+    enter: {
+      durationMs: 820,
+      staggerMs: 60,
+      easing: [0.22, 1, 0.36, 1],
+      from: { opacity: 0, x: "78%", y: 0, scale: 1, skewX: -12, blur: 8 },
+      extraKeyframes: [
+        { offset: 0.62, opacity: 1, x: "-3%", y: 0, scale: 1, skewX: 3, blur: 1 }
+      ],
+      to: { opacity: 1, x: "0%", y: 0, scale: 1, skewX: 0, blur: 0 }
+    },
+    exit: {
+      durationMs: 420,
+      staggerMs: 30,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: "0%", y: 0, scale: 1, skewX: 0, blur: 0 },
+      to: { opacity: 0, x: "-78%", y: 0, scale: 1, skewX: 12, blur: 8 }
+    }
+  },
+  "vano-rubber-band": {
+    id: "vano-rubber-band",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Rubber Band Stretch (Vano)",
+    target: "per-word",
+    allowOpacityFade: true,
+    staggerShare: 0.24,
+    enter: {
+      durationMs: 880,
+      staggerMs: 28,
+      easing: [0.22, 1, 0.36, 1],
+      from: { opacity: 0, x: 0, y: 0, scaleX: 0.86, scaleY: 1.16 },
+      extraKeyframes: [
+        { offset: 0.5, opacity: 1, x: 0, y: 0, scaleX: 1.1, scaleY: 0.92 },
+        { offset: 0.78, opacity: 1, x: 0, y: 0, scaleX: 0.97, scaleY: 1.03 }
+      ],
+      to: { opacity: 1, x: 0, y: 0, scaleX: 1, scaleY: 1 }
+    },
+    exit: {
+      durationMs: 420,
+      staggerMs: 14,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: 0, scaleX: 1, scaleY: 1 },
+      to: { opacity: 0, x: 0, y: 0, scaleX: 0.84, scaleY: 1.16 }
+    }
+  },
+  "vano-drop-bounce": {
+    id: "vano-drop-bounce",
+    category: "vanoworship",
+    durationScale: 2,
+    name: "Drop Bounce (Vano)",
+    target: "per-word",
+    allowOpacityFade: true,
+    staggerShare: 0.24,
+    enter: {
+      durationMs: 880,
+      staggerMs: 28,
+      easing: [0.22, 1, 0.36, 1],
+      from: { opacity: 0, x: 0, y: "-56%", scaleX: 1, scaleY: 1, origin: "50% 100%" },
+      extraKeyframes: [
+        { offset: 0.54, opacity: 1, x: 0, y: "3%", scaleX: 1.04, scaleY: 0.95 },
+        { offset: 0.78, opacity: 1, x: 0, y: "-5%", scaleX: 0.99, scaleY: 1.02 }
+      ],
+      to: { opacity: 1, x: 0, y: "0%", scaleX: 1, scaleY: 1, origin: "50% 100%" }
+    },
+    exit: {
+      durationMs: 420,
+      staggerMs: 14,
+      easing: [0.42, 0, 0.85, 0.2],
+      from: { opacity: 1, x: 0, y: "0%", scaleX: 1, scaleY: 1, origin: "50% 100%" },
+      to: { opacity: 0, x: 0, y: "50%", scaleX: 0.95, scaleY: 1.06, origin: "50% 100%" }
+    }
   }
 };
 
@@ -1151,23 +1673,15 @@ function appendFxLineContent(parentEl, line, effectTarget, fxUnits, lineIdx, wor
 function getMaskClipCss(maskMode) {
   if (!maskMode) return "";
   return maskMode === "horizontal"
-    ? "inset(-18% -2% -18% -2%)"
-    : "inset(-2% -14% -2% -14%)";
-}
-
-function getMaskFeatherGradient(maskMode) {
-  if (!maskMode) return "";
-  return maskMode === "horizontal"
-    ? "linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%)"
-    : "linear-gradient(to bottom, transparent 0%, #000 8%, #000 92%, transparent 100%)";
+    ? "inset(-18% -4% -18% -4%)"
+    : "inset(-6% -14% -6% -14%)";
 }
 
 function applyMaskClipStyle(el, maskMode) {
   if (!el || !maskMode) return;
   el.style.clipPath = getMaskClipCss(maskMode);
-  const feather = getMaskFeatherGradient(maskMode);
-  el.style.webkitMaskImage = feather;
-  el.style.maskImage = feather;
+  el.style.webkitMaskImage = "";
+  el.style.maskImage = "";
 }
 
 function clearMaskClipStyle(el) {
@@ -1386,15 +1900,68 @@ function computeStaggerRanks(count, mode = "normal") {
   return ranks;
 }
 
+function formatMaskPct(val, fallback = "100%") {
+  if (val === undefined || val === null) return fallback;
+  if (typeof val === "string") return val.trim() || fallback;
+  return `${Number(val)}%`;
+}
+
+function hasTransformProps(frame) {
+  if (!frame || typeof frame !== "object") return false;
+  return (
+    frame.x !== undefined ||
+    frame.y !== undefined ||
+    frame.z !== undefined ||
+    frame.scale !== undefined ||
+    frame.scaleX !== undefined ||
+    frame.scaleY !== undefined ||
+    frame.rotate !== undefined ||
+    frame.rotateX !== undefined ||
+    frame.rotateY !== undefined ||
+    frame.skewX !== undefined ||
+    frame.skewY !== undefined ||
+    frame.perspective !== undefined
+  );
+}
+
+function buildUnionTransformPeer(frames) {
+  const peer = {};
+  for (const f of frames) {
+    if (!f || typeof f !== "object") continue;
+    if (f.perspective !== undefined && peer.perspective === undefined) peer.perspective = f.perspective;
+    if (f.z !== undefined && peer.z === undefined) peer.z = f.z;
+    if (f.scaleX !== undefined && peer.scaleX === undefined) peer.scaleX = f.scaleX;
+    if (f.scaleY !== undefined && peer.scaleY === undefined) peer.scaleY = f.scaleY;
+    if (f.rotate !== undefined && peer.rotate === undefined) peer.rotate = f.rotate;
+    if (f.rotateX !== undefined && peer.rotateX === undefined) peer.rotateX = f.rotateX;
+    if (f.rotateY !== undefined && peer.rotateY === undefined) peer.rotateY = f.rotateY;
+    if (f.skewX !== undefined && peer.skewX === undefined) peer.skewX = f.skewX;
+    if (f.skewY !== undefined && peer.skewY === undefined) peer.skewY = f.skewY;
+  }
+  return peer;
+}
+
 function formatTransform(frame, peer = {}) {
   const parts = [];
-  const hasPersp = Boolean(frame.rotateX || frame.rotateY || peer.rotateX || peer.rotateY);
+  const hasPersp = Boolean(
+    frame.perspective ||
+      peer.perspective ||
+      frame.z ||
+      peer.z ||
+      frame.rotateX ||
+      frame.rotateY ||
+      peer.rotateX ||
+      peer.rotateY
+  );
   if (hasPersp) {
-    parts.push("perspective(900px)");
+    const rawPersp = frame.perspective ?? peer.perspective ?? 800;
+    const perspCss = typeof rawPersp === "string" ? rawPersp : `${rawPersp}px`;
+    parts.push(`perspective(${perspCss})`);
   }
   const x = typeof frame.x === "string" ? frame.x : `${frame.x ?? 0}px`;
   const y = typeof frame.y === "string" ? frame.y : `${frame.y ?? 0}px`;
-  parts.push(`translate3d(${x}, ${y}, 0)`);
+  const z = typeof frame.z === "string" ? frame.z : `${frame.z ?? 0}px`;
+  parts.push(`translate3d(${x}, ${y}, ${z})`);
 
   const hasScaleXY =
     frame.scaleX !== undefined ||
@@ -1428,11 +1995,95 @@ function formatTransform(frame, peer = {}) {
   return parts.join(" ");
 }
 
-// Subtle lead/tail micro-fade stops: reaches 88% opacity quickly on enter and
-// stays solid (82%) during initial exit lift-off before dissolving smoothly to 0,
-// preventing abrupt pop-in or end-of-travel "kepentok baru hilang" cutoffs.
-const MICRO_FADE_ENTER_OPACITY = [0, 0.88, 1];
-const MICRO_FADE_EXIT_OPACITY = [1, 0.82, 0];
+function buildMultiStopKeyframes({
+  from,
+  to,
+  extraKeyframes,
+  unitCount,
+  allowOpacityFade,
+  hasAnimatedOpacity,
+  phase,
+  hasBlur,
+  hasClipPath,
+  hasMaskSpread,
+  hasMaskDissolve,
+  easingCss = "cubic-bezier(0.22, 1, 0.36, 1)"
+}) {
+  const validExtras = extraKeyframes
+    .filter((k) => k && typeof k === "object" && Number.isFinite(Number(k.offset)))
+    .map((k) => ({ ...k, offset: Math.max(0.01, Math.min(0.99, Number(k.offset))) }))
+    .sort((a, b) => a.offset - b.offset);
+
+  const unionPeer = buildUnionTransformPeer([from, ...validExtras, to]);
+
+  const startOpacity = allowOpacityFade ? (from.opacity ?? 1) : phase === "enter" ? 0 : 1;
+  const endOpacity = allowOpacityFade ? (to.opacity ?? 1) : phase === "enter" ? 1 : 0;
+
+  const startBlur = computeAdaptiveBlur(from.blur, unitCount);
+  const endBlur = computeAdaptiveBlur(to.blur, unitCount);
+
+  const startKf = {
+    offset: 0,
+    easing: easingCss,
+    transform: formatTransform(from, unionPeer)
+  };
+  if (hasBlur) startKf.filter = `blur(${startBlur}px)`;
+  if (hasAnimatedOpacity) startKf.opacity = startOpacity;
+  if (hasClipPath) startKf.clipPath = from.clipPath || "inset(0% 0% 0% 0%)";
+  if (hasMaskSpread) startKf["--mask-spread"] = formatMaskPct(from.maskSpread, phase === "enter" ? "0%" : "220%");
+  if (hasMaskDissolve) startKf["--mask-dissolve"] = formatMaskPct(from.maskDissolve, phase === "enter" ? "0%" : "100%");
+
+  const midKfs = validExtras.map((stop) => {
+    const kf = {
+      offset: stop.offset,
+      easing: typeof stop.easing === "string" && stop.easing.trim()
+        ? stop.easing.trim()
+        : "cubic-bezier(0.42, 0, 0.58, 1)"
+    };
+    if (hasTransformProps(stop)) {
+      kf.transform = formatTransform(stop, unionPeer);
+    }
+    if (hasBlur && stop.blur !== undefined) {
+      kf.filter = `blur(${computeAdaptiveBlur(stop.blur, unitCount)}px)`;
+    }
+    if (hasAnimatedOpacity && stop.opacity !== undefined) {
+      kf.opacity = Number(stop.opacity);
+    }
+    if (hasClipPath && stop.clipPath !== undefined) {
+      kf.clipPath = stop.clipPath;
+    }
+    if (hasMaskSpread && stop.maskSpread !== undefined) {
+      kf["--mask-spread"] = formatMaskPct(stop.maskSpread);
+    }
+    if (hasMaskDissolve && stop.maskDissolve !== undefined) {
+      kf["--mask-dissolve"] = formatMaskPct(stop.maskDissolve);
+    }
+    return kf;
+  });
+
+  const endKf = {
+    offset: 1,
+    transform: formatTransform(to, unionPeer)
+  };
+  if (hasBlur) endKf.filter = `blur(${endBlur}px)`;
+  if (hasAnimatedOpacity) endKf.opacity = endOpacity;
+  if (hasClipPath) endKf.clipPath = to.clipPath || "inset(0% 0% 0% 0%)";
+  if (hasMaskSpread) endKf["--mask-spread"] = formatMaskPct(to.maskSpread, phase === "enter" ? "220%" : "0%");
+  if (hasMaskDissolve) endKf["--mask-dissolve"] = formatMaskPct(to.maskDissolve, phase === "enter" ? "100%" : "0%");
+
+  return {
+    keyframes: [startKf, ...midKfs, endKf],
+    fromTransform: startKf.transform,
+    toTransform: endKf.transform,
+    fromBlurVal: startBlur,
+    toBlurVal: endBlur
+  };
+}
+
+// Progressive micro-fade stops: smoothly builds opacity across enter and
+// begins dissolving early across exit so motion glides without abrupt pop-in/cutoff.
+const MICRO_FADE_ENTER_OPACITY = [0, 0.42, 0.84, 1];
+const MICRO_FADE_EXIT_OPACITY = [1, 0.68, 0.28, 0];
 
 function buildPillFadeAnims(container, units, phase, totalSec, allowOpacityFade = false, isStepped = false) {
   if (isStepped) return [];
@@ -1633,6 +2284,7 @@ function isIdentityFrame(frame) {
   if (!frame) return true;
   if (frame.x && frame.x !== "0%" && frame.x !== "0px") return false;
   if (frame.y && frame.y !== "0%" && frame.y !== "0px") return false;
+  if (frame.z && frame.z !== "0%" && frame.z !== "0px") return false;
   if (frame.scale !== undefined && frame.scale !== 1) return false;
   if (frame.scaleX !== undefined && frame.scaleX !== 1) return false;
   if (frame.scaleY !== undefined && frame.scaleY !== 1) return false;
@@ -1664,7 +2316,10 @@ function finalizeEnteredWaapiUnits(units, waapiAnims, to, toTransform, toBlurVal
     unit.style.transform = identityEnd ? "" : toTransform;
     unit.style.filter = toBlurVal > 0 ? `blur(${toBlurVal}px)` : "";
     unit.style.opacity = String(toOpacity);
-    if (!to?.clipPath) unit.style.clipPath = "";
+    unit.style.clipPath = "";
+    unit.classList?.remove?.("lyric-mask-top-center", "lyric-mask-dissolve");
+    unit.style.removeProperty?.("--mask-spread");
+    unit.style.removeProperty?.("--mask-dissolve");
     unit.style.willChange = "";
   }
   for (let i = 0; i < waapiAnims.length; i++) {
@@ -1731,8 +2386,16 @@ export async function runLyricAnimation({
   }
 
   const spec = phase === "enter" ? preset.enter : preset.exit;
-  const clampedSec = Math.max(0.5, Math.min(5.0, Number(durationSeconds) || 1.0));
-  const effectiveExitSec = fastExit ? Math.min(0.22, clampedSec) : clampedSec;
+  const baseSec = Math.max(0.5, Math.min(5.0, Number(durationSeconds) || 1.0));
+  const rawDurationScale =
+    typeof spec.durationScale === "number"
+      ? spec.durationScale
+      : typeof preset.durationScale === "number"
+      ? preset.durationScale
+      : 1;
+  const durationScale = Math.max(0.25, Math.min(4.0, rawDurationScale));
+  const clampedSec = Math.max(0.5, Math.min(8.0, baseSec * durationScale));
+  const effectiveExitSec = fastExit ? Math.min(0.22, baseSec) : clampedSec;
   const totalSec = phase === "enter" ? clampedSec : effectiveExitSec;
 
   const from = spec.from || {};
@@ -2620,25 +3283,46 @@ export async function runLyricAnimation({
     const isStepped = Boolean(spec.stepped);
     const ease = isStepped ? "linear" : cubicBezier(...spec.easing);
     const easingCss = formatEasingCss(spec.easing, isStepped);
-    const staggerShare = units.length > 1 ? (isStepped ? 0.94 : 0.35) : 0;
+    const customStaggerShare =
+      typeof spec.staggerShare === "number"
+        ? Math.max(0, Math.min(0.8, spec.staggerShare))
+        : typeof preset.staggerShare === "number"
+        ? Math.max(0, Math.min(0.8, preset.staggerShare))
+        : null;
+    const staggerShare = units.length > 1 ? (isStepped ? 0.94 : customStaggerShare ?? 0.35) : 0;
     const duration = isStepped
       ? Math.max(0.02, totalSec * (1 - staggerShare))
       : totalSec * (1 - staggerShare);
     const stagger = units.length > 1 ? (totalSec * staggerShare) / (units.length - 1) : 0;
     const ranks = computeStaggerRanks(units.length, preset.staggerMode || "normal");
 
+    const extraKeyframes = Array.isArray(spec.extraKeyframes) && spec.extraKeyframes.length > 0
+      ? spec.extraKeyframes
+      : null;
+
     const fromOpacity = allowOpacityFade ? (from.opacity ?? 1) : 1;
     const toOpacity = allowOpacityFade ? (to.opacity ?? 1) : 1;
-    const fromTransform = formatTransform(from, to);
-    const toTransform = formatTransform(to, from);
+    const hasExtraBlur = Boolean(extraKeyframes?.some((k) => Number(k?.blur) > 0));
     const fromBlurVal = computeAdaptiveBlur(from.blur, units.length);
     const toBlurVal = computeAdaptiveBlur(to.blur, units.length);
-    const hasBlur = fromBlurVal > 0 || toBlurVal > 0;
+    const hasBlur = fromBlurVal > 0 || toBlurVal > 0 || hasExtraBlur;
     const fromBlur = `blur(${fromBlurVal}px)`;
     const toBlur = `blur(${toBlurVal}px)`;
-    const hasClipPath = Boolean(from.clipPath || to.clipPath);
+    const hasClipPath = Boolean(
+      from.clipPath || to.clipPath || extraKeyframes?.some((k) => k?.clipPath)
+    );
     const fromClipPath = from.clipPath || "inset(0% 0% 0% 0%)";
     const toClipPath = to.clipPath || "inset(0% 0% 0% 0%)";
+    const hasMaskSpread = Boolean(
+      from.maskSpread !== undefined ||
+        to.maskSpread !== undefined ||
+        extraKeyframes?.some((k) => k?.maskSpread !== undefined)
+    );
+    const hasMaskDissolve = Boolean(
+      from.maskDissolve !== undefined ||
+        to.maskDissolve !== undefined ||
+        extraKeyframes?.some((k) => k?.maskDissolve !== undefined)
+    );
 
     // Only intentional discrete presets (typewriter, shared-axis-y) use 1ms instant snap.
     // All smooth presets use either full dissolve (allowOpacityFade) or subtle lead/tail
@@ -2650,6 +3334,57 @@ export async function runLyricAnimation({
       : phase === "enter"
       ? MICRO_FADE_ENTER_OPACITY
       : MICRO_FADE_EXIT_OPACITY;
+
+    let waapiKeyframes;
+    let fromTransform;
+    let toTransform;
+
+    if (extraKeyframes) {
+      const built = buildMultiStopKeyframes({
+        from,
+        to,
+        extraKeyframes,
+        unitCount: units.length,
+        allowOpacityFade,
+        hasAnimatedOpacity,
+        phase,
+        hasBlur,
+        hasClipPath,
+        hasMaskSpread,
+        hasMaskDissolve,
+        easingCss
+      });
+      waapiKeyframes = built.keyframes;
+      fromTransform = built.fromTransform;
+      toTransform = built.toTransform;
+    } else {
+      fromTransform = formatTransform(from, to);
+      toTransform = formatTransform(to, from);
+      waapiKeyframes = {
+        transform: [fromTransform, toTransform]
+      };
+      if (hasBlur) {
+        waapiKeyframes.filter = [fromBlur, toBlur];
+      }
+      if (hasAnimatedOpacity) {
+        waapiKeyframes.opacity = opacityKeyframes;
+      }
+      if (hasClipPath) {
+        waapiKeyframes.clipPath = [fromClipPath, toClipPath];
+      }
+      if (hasMaskSpread) {
+        waapiKeyframes["--mask-spread"] = [
+          formatMaskPct(from.maskSpread, phase === "enter" ? "0%" : "170%"),
+          formatMaskPct(to.maskSpread, phase === "enter" ? "170%" : "0%")
+        ];
+      }
+      if (hasMaskDissolve) {
+        waapiKeyframes["--mask-dissolve"] = [
+          formatMaskPct(from.maskDissolve, phase === "enter" ? "0%" : "100%"),
+          formatMaskPct(to.maskDissolve, phase === "enter" ? "100%" : "0%")
+        ];
+      }
+    }
 
     const pillAnims = buildPillFadeAnims(
       container,
@@ -2677,31 +3412,32 @@ export async function runLyricAnimation({
       unit.style.transform = fromTransform;
       unit.style.filter = fromBlurVal > 0 ? fromBlur : "";
       if (hasClipPath) unit.style.clipPath = fromClipPath;
+      if (hasMaskSpread) {
+        unit.classList?.add?.("lyric-mask-top-center");
+        unit.style.setProperty?.(
+          "--mask-spread",
+          formatMaskPct(from.maskSpread, phase === "enter" ? "0%" : "170%")
+        );
+      }
+      if (hasMaskDissolve) {
+        unit.classList?.add?.("lyric-mask-dissolve");
+        unit.style.setProperty?.(
+          "--mask-dissolve",
+          formatMaskPct(from.maskDissolve, phase === "enter" ? "0%" : "100%")
+        );
+      }
 
       if (isStepped) {
         const snap = scheduleInstantOpacitySnap(unit, phase, delay, duration);
         if (snap) animations.push(snap);
       } else {
-        unit.style.opacity = String(opacityKeyframes[0]);
+        unit.style.opacity = String(Array.isArray(waapiKeyframes) ? (waapiKeyframes[0]?.opacity ?? opacityKeyframes[0]) : opacityKeyframes[0]);
       }
 
-      const keyframes = {
-        transform: [fromTransform, toTransform]
-      };
-      if (hasBlur) {
-        keyframes.filter = [fromBlur, toBlur];
-      }
-      if (hasAnimatedOpacity) {
-        keyframes.opacity = opacityKeyframes;
-      }
-      if (hasClipPath) {
-        keyframes.clipPath = [fromClipPath, toClipPath];
-      }
-
-      const tween = startWaapiTween(unit, keyframes, {
+      const tween = startWaapiTween(unit, waapiKeyframes, {
         durationSec: duration,
         delaySec: delay,
-        easingCss,
+        easingCss: extraKeyframes ? "linear" : easingCss,
         fallbackEase: ease
       });
       unitTweenAnims.push(tween);

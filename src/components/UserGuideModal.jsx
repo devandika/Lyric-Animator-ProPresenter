@@ -600,6 +600,77 @@ const CHAPTERS = [
         </div>
       </div>
     )
+  },
+  {
+    id: "motion-studio",
+    icon: "🎬",
+    title: "Motion Studio & Paket (.lyricpack)",
+    content: (
+      <div className="guide-chapter-body">
+        <h3 className="guide-section-title">Motion Lyric Studio &amp; Pindah Laptop Tanpa Video</h3>
+        <p className="guide-paragraph">
+          <strong>Motion Studio</strong> memungkinkan Anda mendesain animasi lirik bergaya After Effects
+          per slide (Style Pack, Layout, Font, Animasi Masuk, Easing, Idle, serta efek Glow/RGB Split/Light Rays)
+          yang otomatis tampil di layar jemaat saat tombol <strong>Motion</strong> di halaman Live dinyalakan.
+        </p>
+
+        <div className="guide-card-grid">
+          <div className="guide-card-item">
+            <h4>⚡ Langsung Tampil Tanpa Render (Live Canvas)</h4>
+            <p>
+              Setiap perubahan di Motion Studio tersimpan otomatis (auto-save). Slide berstatus{" "}
+              <code>LIVE</code> langsung tampil real-time 60fps di layar jemaat begitu diklik di
+              ProPresenter — tanpa perlu menunggu proses render terlebih dahulu.
+            </p>
+          </div>
+          <div className="guide-card-item">
+            <h4>💾 Simpan Lagu / Simpan Slide (Cache .WEBM)</h4>
+            <p>
+              Klik <strong>Simpan Lagu</strong> (topbar atas) untuk seluruh lagu atau{" "}
+              <strong>Simpan Slide</strong> (bar preview) untuk 1 slide aktif agar dirender ke cache
+              internal <code>.webm</code>. Status berubah menjadi <code>WEBM</code> dan pemutaran
+              efek berat dijamin super enteng serta tersimpan permanen untuk ibadah berikutnya.
+            </p>
+          </div>
+          <div className="guide-card-item">
+            <h4>📦 Export &amp; Drag-Drop Paket (.lyricpack)</h4>
+            <p>
+              Kerjakan lagu di laptop pribadi lalu klik <strong>Export ▾ &rarr; Export Lagu Ini</strong>{" "}
+              atau <strong>Pilih Beberapa Lagu...</strong> untuk membungkus 1 atau banyak lagu ke 1 file
+              ringan <code>.lyricpack</code> (bukan video, ukuran hanya KB). Di laptop gereja cukup{" "}
+              <strong>drag &amp; drop</strong> file <code>.lyricpack</code> ke jendela aplikasi (atau
+              klik <strong>Import</strong> di panel Lagu Terdaftar), nyalakan tombol <strong>Motion</strong>,
+              dan langsung klik slide di ProPresenter!
+            </p>
+          </div>
+          <div className="guide-card-item">
+            <h4>🎞️ Render .MOV (Untuk Aplikasi Lain)</h4>
+            <p>
+              Jika sewaktu-waktu butuh file video transparan untuk ProPresenter atau editor video, buka
+              menu <strong>Export ▾ &rarr; Render Seluruh Lagu / Slide Aktif (.MOV)</strong> dengan
+              pilihan codec <strong>ProRes 4444</strong> atau <strong>QuickTime RLE</strong>.
+            </p>
+          </div>
+          <div className="guide-card-item">
+            <h4>👁️ Hover Preview &amp; Ketik Angka Langsung</h4>
+            <p>
+              Arahkan kursor (hover) pada pilihan di dropdown Inspector (<em>Style Pack, Layout, Font,
+              Animasi Masuk, Easing, Idle</em>) untuk melihat live preview langsung menggunakan teks
+              slide yang sedang diedit. Semua angka slider juga bisa diklik langsung untuk mengetik nilai
+              secara presisi.
+            </p>
+          </div>
+          <div className="guide-card-item">
+            <h4>🎵 Sinkronisasi Audio &amp; Kalibrasi</h4>
+            <p>
+              Seret file MP3/M4A ke Motion Studio untuk menyelaraskan timing slide dengan audio lagu.
+              Gunakan kontrol kalibrasi (<code>-0.5s</code>, <code>+0.5s</code>, <code>Set</code>) di
+              panel <strong>Audio Lagu</strong> bagian bawah untuk mengunci titik mulai tiap slide.
+            </p>
+          </div>
+        </div>
+      </div>
+    )
   }
 ];
 

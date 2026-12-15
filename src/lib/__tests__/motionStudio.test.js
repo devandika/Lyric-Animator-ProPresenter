@@ -1,0 +1,533 @@
+import { describe, it, expect, afterAll } from "vitest";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { createRequire } from "module";
+import {
+  classifySongSection,
+  detectHeroWordIndices,
+  generateSlideChoreography,
+  generateSongChoreography
+} from "../motion/autoChoreographer.js";
+import {
+  alignWhisperToSlides,
+  detectLyricsLanguage,
+  realignSingleSlideAfterTime
+} from "../motion/whisperAligner.js";
+import {
+  computeTextHash,
+  normalizeLyricMatchKey,
+  formatSlideMovFileBaseName
+} from "../motion/motionSchema.js";
+import { renderMotionFrame } from "../motion/motionCanvasEngine.js";
+import { getGroupedLegacyEntrances, evalLegacyPresetEntrance } from "../motion/legacyPresetAdapter.js";
+import { MOTION_STYLE_PACKS } from "../motion/stylePacks.js";
+
+const require = createRequire(import.meta.url);
+const {
+  createMotionProjectStore,
+  normalizeSongProject,
+  MOTION_SCHEMA_VERSION
+} = require("../../../electron/motion/motionProjectStore.cjs");
+const { extractWordsFromWhisperJson } = require("../../../electron/motion/whisperService.cjs");
+
+describe("Motion Lyric Studio — Offline Choreographer & Style Packs", () => {
+  it("provides 16 curated general style packs with no song-specific names", () => {
+    expect(MOTION_STYLE_PACKS.length).toBeGreaterThanOrEqual(16);
+    const ids = new Set(MOTION_STYLE_PACKS.map((p) => p.id));
+    expect(ids.has("worship-cinema-glow")).toBe(true);
+    expect(ids.has("vertical-stretch-bloom")).toBe(true);
+    expect(ids.has("rack-focus-light-rays")).toBe(true);
+    expect(ids.has("neon-repeat-wall")).toBe(true);
+    expect(ids.has("outline-ignite-flare")).toBe(true);
+    expect(ids.has("glitch-scanline-cyber")).toBe(true);
+    expect(ids.has("dynamic-sparks-italic")).toBe(true);
+    MOTION_STYLE_PACKS.forEach((p) => {
+      expect(p.reference).toBeUndefined();
+    });
+  });
+
+  it("classifies ProPresenter song sections accurately", () => {
+    expect(classifySongSection("Verse 1")).toBe("verse");
+    expect(classifySongSection("Pre-Chorus")).toBe("prechorus");
+    expect(classifySongSection("Chorus 2")).toBe("chorus");
+    expect(classifySongSection("Bridge")).toBe("bridge");
+    expect(classifySongSection("Tag / Ending")).toBe("tag");
+  });
+
+  it("detects Indonesian worship Hero Words automatically", () => {
+    const heroes = detectHeroWordIndices(["Engkaulah", "Raja", "atas", "dunia"], "chorus");
+    expect(heroes.has(1)).toBe(true); // Raja
+    expect(heroes.has(3)).toBe(true); // dunia
+  });
+
+  it("generates deterministic choreography for the same seed and varies on re-roll", () => {
+    const slide = {
+      uuid: "slide-a",
+      groupName: "Chorus",
+      text: "Allahku dahsyat\nAllahku berkuasa"
+    };
+    const a1 = generateSlideChoreography(slide, "editorial-condensed", { seed: 42 });
+    const a2 = generateSlideChoreography(slide, "editorial-condensed", { seed: 42 });
+    expect(a1.layoutMode).toBe(a2.layoutMode);
+    expect(a1.animation.entranceType).toBe(a2.animation.entranceType);
+    expect(a1.phrases.length).toBeGreaterThan(0);
+
+    const songSlides = generateSongChoreography(
+      [
+        { uuid: "s1", groupName: "Verse 1", text: "Dari utara ke selatan\nTerdengar pujian bagi Allah" },
+        { uuid: "s2", groupName: "Chorus", text: "Allahku dahsyat\nAllahku berkuasa" }
+      ],
+      "worship-cinema-glow",
+      { seed: 100 }
+    );
+    expect(songSlides).toHaveLength(2);
+    expect(songSlides[0].textHash).toBe(computeTextHash("Dari utara ke selatan\nTerdengar pujian bagi Allah"));
+    expect(songSlides[0].phrases[0].independent).toBe(false);
+    expect(songSlides[0].phrases[0].styleOverride).toEqual({});
+  });
+
+  it("renders both build-up and sequential frames cleanly without runtime errors", () => {
+    const calls = [];
+    const mockCtx = {
+      font: "",
+      fillStyle: "",
+      strokeStyle: "",
+      textAlign: "center",
+      textBaseline: "middle",
+      globalAlpha: 1,
+      globalCompositeOperation: "source-over",
+      shadowColor: "",
+      shadowBlur: 0,
+      shadowOffsetX: 0,
+      shadowOffsetY: 0,
+      lineWidth: 1,
+      lineJoin: "round",
+      lineCap: "round",
+      clearRect: () => {},
+      fillRect: () => {},
+      save: () => {},
+      restore: () => {},
+      translate: () => {},
+      rotate: () => {},
+      scale: () => {},
+      beginPath: () => {},
+      moveTo: () => {},
+      arc: () => {},
+      quadraticCurveTo: () => {},
+      closePath: () => {},
+      fill: () => {},
+      stroke: () => {},
+      rect: () => {},
+      clip: () => {},
+      createLinearGradient: () => ({ addColorStop: () => {} }),
+      createRadialGradient: () => ({ addColorStop: () => {} }),
+      measureText: (t) => ({ width: String(t || "").length * 24 }),
+      fillText: (t) => calls.push(t),
+      strokeText: () => {}
+    };
+
+    for (const pack of MOTION_STYLE_PACKS) {
+      const slide = generateSlideChoreography(
+        { uuid: `s-${pack.id}`, groupName: "Chorus", text: "Baris satu\nBaris dua" },
+        pack.id,
+        { phraseMode: "sequential", seed: 7 }
+      );
+      slide.phrases[0].independent = true;
+      slide.phrases[0].styleOverride = { fontSize: 140, color: "#facc15" };
+      renderMotionFrame(mockCtx, slide, 0.35, 960, 540, { isPreview: true });
+      renderMotionFrame(mockCtx, slide, 1.0, 960, 540, { isPreview: true });
+    }
+
+    // Verify per-character rendering + legacy animationPresets.js adapter (68 presets)
+    const legacyGroups = getGroupedLegacyEntrances();
+    const totalLegacy = legacyGroups.reduce((sum, g) => sum + g.items.length, 0);
+    expect(totalLegacy).toBeGreaterThanOrEqual(60);
+
+    const charSlide = generateSlideChoreography(
+      { uuid: "s-char", groupName: "Verse", text: "Damai sejahtera" },
+      "worship-cinema-glow",
+      { seed: 11 }
+    );
+    charSlide.animation.unit = "char";
+    charSlide.animation.entranceType = "preset:cinematic-blur";
+    const beforeCharCalls = calls.length;
+    renderMotionFrame(mockCtx, charSlide, 0.7, 960, 540, { isPreview: true });
+    expect(calls.length).toBeGreaterThan(beforeCharCalls);
+
+    charSlide.animation.entranceType = "preset:vano-optical-blur";
+    renderMotionFrame(mockCtx, charSlide, 0.6, 960, 540, { isPreview: true });
+
+    charSlide.animation.entranceType = "preset:enchanted-bounce";
+    renderMotionFrame(mockCtx, charSlide, 0.6, 960, 540, { isPreview: true });
+
+    // Verify unified Per-Baris (unit: "line") rendering path including dynamic tracking expansion
+    charSlide.animation.unit = "line";
+    charSlide.animation.entranceType = "tracking-contract";
+    const beforeLineCalls = calls.length;
+    renderMotionFrame(mockCtx, charSlide, 0.35, 960, 540, { isPreview: true });
+    expect(calls.length).toBeGreaterThan(beforeLineCalls);
+
+    // Verify mixed per-line independent animation, unit, easing, and effects in the same slide
+    const mixedSlide = generateSlideChoreography(
+      { uuid: "s-mix", groupName: "Verse 1", text: "Baris pertama\nBaris kedua" },
+      "worship-cinema-glow",
+      { phraseMode: "build-up", seed: 12 }
+    );
+    mixedSlide.phrases[0].independent = true;
+    mixedSlide.phrases[0].styleOverride = {
+      entranceType: "preset:cinematic-blur",
+      unit: "char",
+      easing: "smooth-cinema",
+      effects: { glowIntensity: 40 }
+    };
+    mixedSlide.phrases[1].independent = true;
+    mixedSlide.phrases[1].styleOverride = {
+      entranceType: "pop-slam",
+      unit: "line",
+      easing: "elastic-overshoot",
+      effects: { rgbSplit: 8 }
+    };
+    const beforeMixCalls = calls.length;
+    renderMotionFrame(mockCtx, mixedSlide, 1.2, 960, 540, { isPreview: true });
+    expect(calls.length).toBeGreaterThan(beforeMixCalls);
+
+    expect(calls.length).toBeGreaterThan(0);
+  });
+
+  it("formats .mov filenames using clean section codes and first lyric line", () => {
+    const slides = [
+      { groupName: "Verse 1", text: "Gita Sorga Bergema\nLahir Raja mulia" },
+      { groupName: "Verse 1", text: "Damai dan sejahtera\nturun dalam dunia" },
+      { groupName: "Chorus", text: "Allahku dahsyat\nAllahku berkuasa" },
+      { groupName: "Verse 2", text: "Yang di sorga disembah" },
+      { groupName: "Bridge", text: "Serukan nama-Nya" },
+      { groupName: "Pre-Chorus", text: "Engkaulah Raja" },
+      { groupName: "Chorus", text: "Allahku dahsyat\nsekali lagi" }
+    ];
+    expect(formatSlideMovFileBaseName(slides[0], slides, 0)).toBe("V1_Gita Sorga Bergema");
+    expect(formatSlideMovFileBaseName(slides[1], slides, 1)).toBe("V1_Damai dan sejahtera");
+    expect(formatSlideMovFileBaseName(slides[2], slides, 2)).toBe("C_Allahku dahsyat");
+    expect(formatSlideMovFileBaseName(slides[3], slides, 3)).toBe("V2_Yang di sorga disembah");
+    expect(formatSlideMovFileBaseName(slides[4], slides, 4)).toBe("B_Serukan nama-Nya");
+    expect(formatSlideMovFileBaseName(slides[5], slides, 5)).toBe("PC_Engkaulah Raja");
+    expect(formatSlideMovFileBaseName(slides[6], slides, 6)).toBe("C_Allahku dahsyat_2");
+  });
+});
+
+describe("Motion Lyric Studio — Whisper Forced Alignment", () => {
+  it("aligns whisper timestamps with fuzzy matching onto ProPresenter Indonesian lyrics", () => {
+    const slides = generateSongChoreography(
+      [{ uuid: "s1", groupName: "Chorus", text: "Engkaulah Raja\nAtas dunia" }],
+      "worship-cinema-glow",
+      { bpm: 72 }
+    );
+    const whisperWords = [
+      { word: "engkaula", start: 10.0, end: 10.7 },
+      { word: "raja", start: 10.8, end: 11.9 },
+      { word: "atas", start: 12.1, end: 12.6 },
+      { word: "dunia", start: 12.7, end: 13.8 }
+    ];
+
+    const aligned = alignWhisperToSlides(slides, whisperWords, 74);
+    const words = aligned[0].phrases.flatMap((p) => p.words);
+    expect(aligned[0].bpm).toBe(74);
+    expect(words[0].startTime).toBeCloseTo(0.12, 1);
+    expect(words[1].startTime).toBeGreaterThan(words[0].startTime);
+    expect(words[3].startTime).toBeGreaterThan(words[2].startTime);
+  });
+});
+
+describe("Motion Lyric Studio — Project Store & Auto-Cleanup of Old Renders", () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "motion-studio-test-"));
+  const store = createMotionProjectStore(tmpRoot);
+
+  afterAll(() => {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  it("auto-deletes old render files when a slide is re-rendered and indexes live clips", () => {
+    const songId = "allahku-dahsyat";
+    const rendersDir = store.getSongRendersDir(songId);
+    const oldFile = path.join(rendersDir, "slide-1_oldhash11.webm");
+    const newFile = path.join(rendersDir, "slide-1_newhash22.webm");
+    fs.writeFileSync(oldFile, "old-bytes");
+    fs.writeFileSync(newFile, "new-bytes");
+
+    const cleanup = store.cleanupOldSlideRenders(songId, "slide-1", [newFile]);
+    expect(cleanup.deleted).toBe(1);
+    expect(fs.existsSync(oldFile)).toBe(false);
+    expect(fs.existsSync(newFile)).toBe(true);
+
+    store.saveSong({
+      songId,
+      presentationUuid: "pres-123",
+      title: "Allahku Dahsyat",
+      slides: [
+        {
+          slideId: "slide-1",
+          slideUuid: "uuid-slide-1",
+          index: 0,
+          text: "Allahku dahsyat",
+          totalDurationSec: 4.0,
+          renderState: {
+            status: "rendered",
+            webmPath: newFile
+          }
+        }
+      ]
+    });
+
+    const liveIndex = store.buildLiveMotionIndex();
+    expect(liveIndex.songCount).toBe(1);
+    expect(liveIndex.bySlideUuid["uuid-slide-1"]?.webmPath).toBe(newFile);
+    expect(liveIndex.byTextOnly[normalizeLyricMatchKey("Allahku dahsyat")]?.webmPath).toBe(newFile);
+
+    // Deleting song removes folder & renders completely
+    const delRes = store.deleteSong(songId);
+    expect(delRes.deleted).toBe(true);
+    expect(fs.existsSync(newFile)).toBe(false);
+  });
+
+  it("migrates legacy song.json missing nested objects (idle/transform/effects) safely", () => {
+    const legacy = normalizeSongProject({
+      songId: "old-song",
+      title: "Lagu Lama",
+      slides: [{ slideId: "s1", text: "Haleluya" }]
+    });
+    expect(legacy.schemaVersion).toBe(MOTION_SCHEMA_VERSION);
+    expect(legacy.slides[0].idle.type).toBe("slow-push");
+    expect(legacy.slides[0].transform.offsetX).toBe(0);
+    expect(legacy.slides[0].effects.glowIntensity).toBeTypeOf("number");
+    expect(legacy.slides[0].renderState.status).toBe("draft");
+  });
+
+  it("does not delete another song's .mov files when two songs share the same title", () => {
+    const sharedDir = store.getSongMovOutputDir("Kasih Setia");
+    const movA = path.join(sharedDir, "V1_Lagu A.mov");
+    const movB = path.join(sharedDir, "V1_Lagu B.mov");
+    fs.writeFileSync(movA, "mov-a");
+    fs.writeFileSync(movB, "mov-b");
+
+    store.saveSong({
+      songId: "kasih-a",
+      title: "Kasih Setia",
+      slides: [{ slideId: "s1", text: "Lagu A", renderState: { status: "rendered", movPath: movA } }]
+    });
+    store.saveSong({
+      songId: "kasih-b",
+      title: "Kasih Setia",
+      slides: [{ slideId: "s1", text: "Lagu B", renderState: { status: "rendered", movPath: movB } }]
+    });
+
+    store.deleteSong("kasih-a");
+    expect(fs.existsSync(movA)).toBe(false);
+    expect(fs.existsSync(movB)).toBe(true);
+    store.deleteSong("kasih-b");
+    expect(fs.existsSync(movB)).toBe(false);
+  });
+
+  it("handles long spoken intro (>20 tokens) in Whisper forced alignment", () => {
+    const slides = generateSongChoreography(
+      [{ uuid: "s1", groupName: "Verse 1", text: "Yesus Raja mulia" }],
+      "worship-cinema-glow",
+      { bpm: 80 }
+    );
+    const introNoise = Array.from({ length: 24 }, (_, i) => ({
+      word: `intro${i}`,
+      start: i * 0.4,
+      end: i * 0.4 + 0.3
+    }));
+    const whisperWords = [
+      ...introNoise,
+      { word: "yesus", start: 15.0, end: 15.6 },
+      { word: "raja", start: 15.7, end: 16.3 },
+      { word: "mulia", start: 16.5, end: 17.4 }
+    ];
+
+    const aligned = alignWhisperToSlides(slides, whisperWords, 80);
+    const words = aligned[0].phrases.flatMap((p) => p.words);
+    expect(words[0].startTime).toBeCloseTo(0.12, 1);
+    expect(words[2].startTime).toBeGreaterThan(words[1].startTime);
+  });
+
+  it("evaluates VanoWorship extraKeyframes presets cleanly in legacyPresetAdapter", () => {
+    const mid = evalLegacyPresetEntrance("preset:vano-optical-blur", 0, 0.35, 1.0);
+    expect(mid).not.toBeNull();
+    expect(mid.visible).toBe(true);
+    expect(mid.alpha).toBeGreaterThan(0);
+    expect(mid.alpha).toBeLessThanOrEqual(1);
+  });
+
+  it("strips WL spoken intro and mid-song chatter containing song words via slide-level anchoring", () => {
+    const slides = generateSongChoreography(
+      [
+        { uuid: "s1", groupName: "Verse 1", text: "Gita sorga bergema\nLahir Raja mulia" },
+        { uuid: "s2", groupName: "Verse 2", text: "Damai dan sejahtera\nTurun dalam dunia" }
+      ],
+      "worship-cinema-glow",
+      { bpm: 84 }
+    );
+
+    const whisperWords = [
+      // WL spoken intro (0s - 10s) containing words like "raja", "mulia", "damai", "dunia"
+      { word: "mari", start: 1.0, end: 1.3 },
+      { word: "kita", start: 1.4, end: 1.7 },
+      { word: "sembah", start: 1.8, end: 2.2 },
+      { word: "tuhan", start: 2.3, end: 2.7 },
+      { word: "raja", start: 2.8, end: 3.1 },
+      { word: "mulia", start: 3.2, end: 3.6 },
+      { word: "haleluya", start: 4.0, end: 4.6 },
+      { word: "angkat", start: 5.0, end: 5.4 },
+      { word: "tangan", start: 5.5, end: 5.9 },
+      { word: "damai", start: 6.0, end: 6.4 },
+      // Real Verse 1 starts at 24.0s
+      { word: "gita", start: 24.0, end: 24.5 },
+      { word: "sorga", start: 24.6, end: 25.1 },
+      { word: "bergema", start: 25.2, end: 26.0 },
+      { word: "lahir", start: 26.3, end: 26.8 },
+      { word: "raja", start: 26.9, end: 27.3 },
+      { word: "mulia", start: 27.4, end: 28.2 },
+      // WL chatter between Verse 1 and Verse 2 (30s - 34s)
+      { word: "haleluya", start: 30.5, end: 31.1 },
+      { word: "sama", start: 31.3, end: 31.6 },
+      { word: "sama", start: 31.7, end: 32.0 },
+      { word: "katakan", start: 32.2, end: 32.7 },
+      { word: "dunia", start: 33.0, end: 33.4 },
+      // Real Verse 2 starts at 38.0s
+      { word: "damai", start: 38.0, end: 38.5 },
+      { word: "dan", start: 38.6, end: 38.9 },
+      { word: "sejahtera", start: 39.0, end: 39.9 },
+      { word: "turun", start: 40.2, end: 40.7 },
+      { word: "dalam", start: 40.8, end: 41.2 },
+      { word: "dunia", start: 41.3, end: 42.1 }
+    ];
+
+    const aligned = alignWhisperToSlides(slides, whisperWords, 84);
+    // Slide 1 must skip WL intro and anchor cleanly at ~23.88s (24.0 - 0.12)
+    expect(aligned[0].audioStartSec).toBeCloseTo(23.88, 1);
+    // Slide 1 duration must not bleed into mid-song WL chatter at 30.5s
+    expect(aligned[0].audioStartSec + aligned[0].totalDurationSec).toBeLessThan(30.5);
+    // Slide 2 must skip mid-song WL chatter and anchor cleanly at ~37.88s (38.0 - 0.12)
+    expect(aligned[1].audioStartSec).toBeCloseTo(37.88, 1);
+    expect(aligned[0].whisperMatched).toBe(true);
+    expect(aligned[1].whisperMatched).toBe(true);
+  });
+
+  it("reconstructs whole Indonesian words from Whisper BPE subword tokens and ignores non-speech markers", () => {
+    const fakeWhisperJson = {
+      transcription: [
+        {
+          offsets: { from: 0, to: 12000 },
+          text: "[Musik]",
+          tokens: [
+            { text: "[_BEG_]", offsets: { from: 0, to: 0 } },
+            { text: " [Musik]", offsets: { from: 0, to: 12000 } }
+          ]
+        },
+        {
+          offsets: { from: 24000, to: 26500 },
+          text: " Gita sorga bergema",
+          tokens: [
+            { text: " G", offsets: { from: 24000, to: 24200 } },
+            { text: "ita", offsets: { from: 24200, to: 24500 } },
+            { text: " s", offsets: { from: 24600, to: 24800 } },
+            { text: "org", offsets: { from: 24800, to: 25000 } },
+            { text: "a", offsets: { from: 25000, to: 25100 } },
+            { text: " Ber", offsets: { from: 25200, to: 25500 } },
+            { text: "gem", offsets: { from: 25500, to: 25800 } },
+            { text: "a", offsets: { from: 25800, to: 26000 } }
+          ]
+        }
+      ]
+    };
+
+    const words = extractWordsFromWhisperJson(fakeWhisperJson);
+    expect(words.map((w) => w.word)).toEqual(["Gita", "sorga", "Bergema"]);
+    expect(words[0].start).toBeCloseTo(24.0, 1);
+    expect(words[0].end).toBeCloseTo(24.5, 1);
+    expect(words[2].start).toBeCloseTo(25.2, 1);
+    expect(words[2].end).toBeCloseTo(26.0, 1);
+  });
+
+  it("detects Indonesian vs English lyrics locally and matches singing phonetic variations", () => {
+    expect(detectLyricsLanguage([{ text: "Gita sorga bergema\nLahir Raja mulia" }])).toBe("id");
+    expect(detectLyricsLanguage([{ text: "Lord You are worthy of all glory and praise" }])).toBe("en");
+
+    const slides = generateSongChoreography(
+      [{ uuid: "s1", groupName: "Verse 1", text: "Gita sorga bergema" }],
+      "worship-cinema-glow",
+      { bpm: 80 }
+    );
+    const singingWords = [
+      { word: "gita", start: 18.0, end: 18.5 },
+      { word: "surgaaa", start: 18.6, end: 19.4 },
+      { word: "berkema", start: 19.5, end: 20.4 }
+    ];
+    const aligned = alignWhisperToSlides(slides, singingWords, 80);
+    expect(aligned[0].whisperMatched).toBe(true);
+    expect(aligned[0].audioStartSec).toBeCloseTo(17.88, 1);
+  });
+
+  it("backward-fills leading unmatched Slide 1 from anchored Slide 2 instead of falling back to 0.00s intro", () => {
+    const slides = generateSongChoreography(
+      [
+        { uuid: "s1", groupName: "Verse 1", text: "Gita sorga bergema\nLahir Raja mulia" },
+        { uuid: "s2", groupName: "Verse 2", text: "Damai dan sejahtera\nTurun dalam dunia" }
+      ],
+      "worship-cinema-glow",
+      { bpm: 84 }
+    );
+    // Whisper missed soft Verse 1 completely, only caught Verse 2 at 32.0s
+    const whisperWords = [
+      { word: "damai", start: 32.0, end: 32.5 },
+      { word: "dan", start: 32.6, end: 32.9 },
+      { word: "sejahtera", start: 33.0, end: 33.8 },
+      { word: "turun", start: 34.0, end: 34.5 },
+      { word: "dalam", start: 34.6, end: 35.0 },
+      { word: "dunia", start: 35.1, end: 35.9 }
+    ];
+    const aligned = alignWhisperToSlides(slides, whisperWords, 84);
+    expect(aligned[1].whisperMatched).toBe(true);
+    expect(aligned[1].audioStartSec).toBeCloseTo(31.88, 1);
+    // Slide 1 MUST NOT fall back to 0.00s intro; it should be placed right before Slide 2!
+    expect(aligned[0].audioStartSec).toBeGreaterThan(20);
+    expect(aligned[0].audioStartSec).toBeLessThan(aligned[1].audioStartSec);
+  });
+
+  it("re-detects ONLY Slide N+1 strictly after Slide N without touching Slide N+2", () => {
+    const slides = generateSongChoreography(
+      [
+        { uuid: "s1", groupName: "Verse 1", text: "Gita sorga bergema" },
+        { uuid: "s2", groupName: "Verse 2", text: "Damai dan sejahtera" },
+        { uuid: "s3", groupName: "Chorus", text: "Allahku dahsyat" }
+      ],
+      "worship-cinema-glow",
+      { bpm: 84 }
+    );
+    const whisperWords = [
+      // Early false occurrence at 10s (before Slide 1's manually set 24.0s)
+      { word: "damai", start: 10.0, end: 10.5 },
+      { word: "sejahtera", start: 10.6, end: 11.2 },
+      // Real Slide 2 at 30.0s (between Slide 1 at 24.0s and Slide 3 at 42.0s)
+      { word: "damai", start: 30.0, end: 30.5 },
+      { word: "dan", start: 30.6, end: 30.9 },
+      { word: "sejahtera", start: 31.0, end: 31.8 },
+      // Real Slide 3 at 42.0s
+      { word: "allahku", start: 42.0, end: 42.6 },
+      { word: "dahsyat", start: 42.7, end: 43.4 }
+    ];
+
+    const updatedSlide2 = realignSingleSlideAfterTime(
+      { ...slides[1], audioStartSec: 10.0 },
+      whisperWords,
+      24.8,
+      84,
+      42.0,
+      28.0
+    );
+    expect(updatedSlide2.audioStartSec).toBeCloseTo(29.88, 1);
+    expect(updatedSlide2.audioStartSec).toBeGreaterThan(24.8);
+    expect(updatedSlide2.audioStartSec).toBeLessThan(42.0);
+  });
+});

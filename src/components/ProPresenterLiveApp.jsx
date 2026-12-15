@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { ProPresenterConnector } from "../lib/propresenterConnector";
 import { VALID_TEXT_EFFECT_IDS } from "../lib/textEffectEngine";
 import { resolveShortcutAction } from "../lib/shortcutConfig";
@@ -28,6 +29,16 @@ import {
   doesThemeHaveSlideVideo
 } from "./ThemedLyricStage";
 import { MediaLayer } from "./MediaLayer";
+import {
+  MotionLyricOverlay,
+  resolveMotionClipFromIndex
+} from "./motion/MotionLyricOverlay";
+
+const LazyMotionStudioView = lazy(() =>
+  import("./motion/MotionStudioView").then((m) => ({
+    default: m.MotionStudioView
+  }))
+);
 import {
   createMediaLatchState,
   reconcileActiveBackgroundMedia,
@@ -204,7 +215,7 @@ export function ProPresenterLiveApp() {
   // Auto-Update State (electron-updater via GitHub Releases)
   const [updateState, setUpdateState] = useState({
     status: "idle",
-    currentVersion: "2.1.9",
+    currentVersion: "2.2.0",
     isPackaged: false,
     version: "",
     releaseNotes: "",
@@ -399,7 +410,8 @@ export function ProPresenterLiveApp() {
             config: configRef.current,
             themeInfo: themeInfoRef.current,
             layerState: layerStateRef.current,
-            countdownRuntime: countdownRuntimeRef.current
+            countdownRuntime: countdownRuntimeRef.current,
+            motionClipState: motionClipStateRef.current
           });
         } catch (_) {}
       } else if (data?.type === "SHORTCUT_ACTION" && data.action) {
@@ -726,6 +738,51 @@ export function ProPresenterLiveApp() {
     });
   }, []);
 
+  // Isolated Motion Lyric Studio live state (strictly opt-in, zero impact on default flow)
+  const [showMotionStudio, setShowMotionStudio] = useState(false);
+  const [motionLiveIndex, setMotionLiveIndex] = useState(null);
+  const [failedMotionUrl, setFailedMotionUrl] = useState("");
+  const handleMotionPlaybackError = useCallback((url) => {
+    if (url) setFailedMotionUrl(url);
+  }, []);
+
+  useEffect(() => {
+    window.electronAPI?.motionStudio?.setStudioMode?.(showMotionStudio);
+    return () => {
+      if (showMotionStudio) {
+        window.electronAPI?.motionStudio?.setStudioMode?.(false);
+      }
+    };
+  }, [showMotionStudio]);
+  const [motionLyricEnabled, setMotionLyricEnabled] = useState(() => {
+    try {
+      return localStorage.getItem("motion_studio_live_enabled") === "true";
+    } catch (_) {
+      return false;
+    }
+  });
+  const toggleMotionLyricEnabled = useCallback(() => {
+    setMotionLyricEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("motion_studio_live_enabled", String(next));
+      } catch (_) {}
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const msApi = window.electronAPI?.motionStudio;
+    if (!msApi) return undefined;
+    msApi.getLiveIndex?.().then((idx) => {
+      if (idx) setMotionLiveIndex(idx);
+    });
+    if (msApi.onLiveIndexUpdated) {
+      return msApi.onLiveIndexUpdated((idx) => setMotionLiveIndex(idx || null));
+    }
+    return undefined;
+  }, []);
+
   // Connect to ProPresenter
   useEffect(() => {
     const effectiveHost = config.proHost || PROPRESENTER_HOST;
@@ -1034,6 +1091,57 @@ export function ProPresenterLiveApp() {
   const hasSlideMedia = isSlideLayerLive && doesThemeHaveSlideMedia(themeInfo);
   const hasSlideVideo = isSlideLayerLive && doesThemeHaveSlideVideo(themeInfo);
   const isSlideActive = Boolean(displaySlideText) || hasSlideMedia;
+
+  // Resolve Motion Lyric clip (pre-rendered WebM or real-time Live Canvas spec) when toggle is ON
+  const resolvedMotionClip =
+    motionLyricEnabled && displaySlideText && !isScriptureSlide(displaySlideText)
+      ? resolveMotionClipFromIndex(motionLiveIndex, {
+          slideUuid: proMeta.currSlideUuid || "",
+          presentationUuid: proMeta.presentationUuid || "",
+          presentationName: proMeta.presentationName || "",
+          text: displaySlideText
+        })
+      : null;
+  const activeMotionClip = resolvedMotionClip
+    ? resolvedMotionClip.webmUrl && resolvedMotionClip.webmUrl === failedMotionUrl
+      ? resolvedMotionClip.slideSpec
+        ? { ...resolvedMotionClip, webmUrl: "" }
+        : null
+      : resolvedMotionClip
+    : null;
+
+  const nextCandidateText = proMeta.afterSlide?.text || nextSlideText || "";
+  const nextMotionClip =
+    motionLyricEnabled && nextCandidateText
+      ? resolveMotionClipFromIndex(motionLiveIndex, {
+          slideUuid: proMeta.afterSlide?.uuid || "",
+          presentationUuid: proMeta.presentationUuid || "",
+          presentationName: proMeta.presentationName || "",
+          text: nextCandidateText
+        })
+      : null;
+
+  const motionClipStateRef = useRef({ activeClip: null, nextClip: null });
+  motionClipStateRef.current = {
+    activeClip: activeMotionClip,
+    nextClip: nextMotionClip
+  };
+
+  useEffect(() => {
+    try {
+      broadcastChannelRef.current?.postMessage({
+        type: "MOTION_CLIP_UPDATE",
+        activeClip: activeMotionClip,
+        nextClip: nextMotionClip
+      });
+    } catch (_) {}
+  }, [
+    activeMotionClip?.webmUrl,
+    activeMotionClip?.slideId,
+    activeMotionClip?.songId,
+    activeMotionClip?.slideSpec?.textHash,
+    nextMotionClip?.webmUrl
+  ]);
 
   // Pre-warm media catalog lookup map (metadata only — no GPU video decoders created until playback)
   useEffect(() => {
@@ -1522,7 +1630,10 @@ export function ProPresenterLiveApp() {
   return (
     <div className={`pro-app-container ${showSettings ? "settings-view" : "live-view"}`}>
       {/* Top Header */}
-      <header className="pro-header">
+      <header
+        className="pro-header"
+        style={showMotionStudio ? { display: "none" } : undefined}
+      >
         <div className="pro-header-brand">
           <img
             src={appIconUrl}
@@ -1630,6 +1741,34 @@ export function ProPresenterLiveApp() {
             </button>
           </div>
 
+          {/* Isolated Motion Lyric Studio Mode Toggle (Same Window) & Live Toggle */}
+          <button
+            type="button"
+            className={`btn-guide-nav ${showMotionStudio ? "active" : ""}`}
+            onClick={() => {
+              setShowSettings(false);
+              setShowMotionStudio((prev) => !prev);
+            }}
+            title="Masuk ke Motion Lyric Studio (Editor Mini-AE, Auto-Generate, Render WebM/MOV Alpha)"
+          >
+            <span className="guide-icon">🎬</span>
+            <span className="guide-btn-text">
+              {showMotionStudio ? "Kembali Live" : "Motion Studio"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`btn-remote-status ${motionLyricEnabled ? "connected" : ""}`}
+            onClick={toggleMotionLyricEnabled}
+            title="Aktifkan/Matikan pemutaran otomatis Motion Lyric terdaftar saat klik slide ProPresenter"
+          >
+            <span className="remote-status-dot" />
+            <span className="remote-btn-text">
+              Motion: {motionLyricEnabled ? "ON" : "OFF"}
+            </span>
+          </button>
+
           {/* Smartphone Web Remote Control Button */}
           <button
             type="button"
@@ -1681,10 +1820,33 @@ export function ProPresenterLiveApp() {
         />
       )}
 
+      {showMotionStudio && !showSettings && (
+        <ErrorBoundary>
+          <Suspense
+            fallback={
+              <div
+                style={{
+                  display: "grid",
+                  placeItems: "center",
+                  height: "calc(100vh - 52px)",
+                  background: "var(--background, #09090b)",
+                  color: "var(--muted-foreground, #8e919e)",
+                  fontSize: "0.85rem"
+                }}
+              >
+                Memuat Motion Lyric Studio...
+              </div>
+            }
+          >
+            <LazyMotionStudioView onBack={() => setShowMotionStudio(false)} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+
       {/* Main Grid: Control & Live Stage */}
       <div
         className="pro-grid"
-        style={{ display: showSettings ? "none" : undefined }}
+        style={{ display: showSettings || showMotionStudio ? "none" : undefined }}
       >
         {/* Left Column: ProPresenter Sync & Animation */}
         <aside className="pro-sidebar">
@@ -2216,9 +2378,16 @@ export function ProPresenterLiveApp() {
                         transition={layerTransitions.media}
                       />
 
+                      {/* Layer 1.5: Isolated Motion Lyric Studio WebM Alpha Overlay (strictly opt-in) */}
+                      <MotionLyricOverlay
+                        activeClip={activeMotionClip}
+                        nextClip={nextMotionClip}
+                        onPlaybackError={handleMotionPlaybackError}
+                      />
+
                       {/* Layer 2: ProPresenter Theme 1:1 + After Effects Text Animation (or ProPresenter Slide transition when OFF) */}
                       <ThemedLyricStage
-                        text={displaySlideText}
+                        text={activeMotionClip ? "" : displaySlideText}
                         themeInfo={themeInfo}
                         presetId={stageEffectiveSlide.presetId}
                         durationSeconds={stageEffectiveSlide.durationSeconds}
@@ -2350,8 +2519,9 @@ export function ProPresenterLiveApp() {
         onClose={handleCloseUpdateModal}
       />
 
-      {/* Preset Dropzone Global Overlay */}
+      {/* Preset Dropzone Global Overlay (disabled while Motion Studio is open so audio drops are not intercepted) */}
       <PresetDropzoneOverlay
+        disabled={showMotionStudio}
         onPresetImported={({ id, type }) => {
           if (type === "animation") {
             setConfig((prev) => ({

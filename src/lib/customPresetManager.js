@@ -72,6 +72,31 @@ export function getAllTextEffectCategories() {
   return [...TEXT_EFFECT_CATEGORIES, CUSTOM_CATEGORY_EFFECT];
 }
 
+function sanitizeExtraKeyframes(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const cleaned = raw
+    .filter((k) => k && typeof k === "object" && Number.isFinite(Number(k.offset)))
+    .map((k) => ({
+      ...k,
+      offset: Math.max(0.01, Math.min(0.99, Number(k.offset)))
+    }))
+    .sort((a, b) => a.offset - b.offset);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function blockHasExplicitOpacityFade(block) {
+  if (!block || typeof block !== "object") return false;
+  const fromOp = block.from?.opacity;
+  const toOp = block.to?.opacity;
+  if (typeof fromOp === "number" && typeof toOp === "number" && fromOp !== toOp) {
+    return true;
+  }
+  if (Array.isArray(block.extraKeyframes) && block.extraKeyframes.some((k) => typeof k?.opacity === "number")) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Validate and sanitize single animation item
  */
@@ -86,14 +111,22 @@ function sanitizeAnimationPreset(item, index = 0) {
     ? item.target
     : "per-word";
 
+  const enterExtra = sanitizeExtraKeyframes(item.enter?.extraKeyframes);
+  const enterStaggerShare =
+    typeof item.enter?.staggerShare === "number"
+      ? Math.max(0, Math.min(0.8, item.enter.staggerShare))
+      : undefined;
+
   const enter = item.enter && typeof item.enter === "object" ? {
     durationMs: Math.max(100, Math.min(5000, Number(item.enter.durationMs) || 600)),
     staggerMs: Math.max(0, Math.min(500, Number(item.enter.staggerMs) || 20)),
+    ...(enterStaggerShare !== undefined ? { staggerShare: enterStaggerShare } : {}),
     ...(item.enter.stepped ? { stepped: true } : {}),
     easing: Array.isArray(item.enter.easing) && item.enter.easing.length === 4
       ? item.enter.easing.map(Number)
       : [0.16, 1, 0.3, 1],
     from: item.enter.from && typeof item.enter.from === "object" ? item.enter.from : { opacity: 0, y: 30 },
+    ...(enterExtra ? { extraKeyframes: enterExtra } : {}),
     to: item.enter.to && typeof item.enter.to === "object" ? item.enter.to : { opacity: 1, y: 0 }
   } : {
     durationMs: 600,
@@ -103,14 +136,22 @@ function sanitizeAnimationPreset(item, index = 0) {
     to: { opacity: 1, y: 0 }
   };
 
+  const exitExtra = sanitizeExtraKeyframes(item.exit?.extraKeyframes);
+  const exitStaggerShare =
+    typeof item.exit?.staggerShare === "number"
+      ? Math.max(0, Math.min(0.8, item.exit.staggerShare))
+      : undefined;
+
   const exit = item.exit && typeof item.exit === "object" ? {
     durationMs: Math.max(100, Math.min(5000, Number(item.exit.durationMs) || 350)),
     staggerMs: Math.max(0, Math.min(500, Number(item.exit.staggerMs) || 10)),
+    ...(exitStaggerShare !== undefined ? { staggerShare: exitStaggerShare } : {}),
     ...(item.exit.stepped ? { stepped: true } : {}),
     easing: Array.isArray(item.exit.easing) && item.exit.easing.length === 4
       ? item.exit.easing.map(Number)
       : [0.7, 0, 0.84, 0],
     from: item.exit.from && typeof item.exit.from === "object" ? item.exit.from : { opacity: 1, y: 0 },
+    ...(exitExtra ? { extraKeyframes: exitExtra } : {}),
     to: item.exit.to && typeof item.exit.to === "object" ? item.exit.to : { opacity: 0, y: -20 }
   } : {
     durationMs: 350,
@@ -122,6 +163,18 @@ function sanitizeAnimationPreset(item, index = 0) {
 
   const validStaggerModes = ["normal", "center-out", "edges-in", "random", "reverse"];
   const staggerMode = validStaggerModes.includes(item.staggerMode) ? item.staggerMode : undefined;
+  const staggerShare =
+    typeof item.staggerShare === "number"
+      ? Math.max(0, Math.min(0.8, item.staggerShare))
+      : undefined;
+  const durationScale =
+    typeof item.durationScale === "number"
+      ? Math.max(0.25, Math.min(4.0, item.durationScale))
+      : undefined;
+  const allowOpacityFade =
+    item.allowOpacityFade !== undefined
+      ? Boolean(item.allowOpacityFade)
+      : blockHasExplicitOpacityFade(enter) || blockHasExplicitOpacityFade(exit);
 
   return {
     id,
@@ -129,8 +182,11 @@ function sanitizeAnimationPreset(item, index = 0) {
     category: "custom",
     target,
     ...(staggerMode ? { staggerMode } : {}),
+    ...(staggerShare !== undefined ? { staggerShare } : {}),
+    ...(durationScale !== undefined ? { durationScale } : {}),
     ...(item.maskClip ? { maskClip: item.maskClip } : {}),
-    ...(item.allowOpacityFade ? { allowOpacityFade: true } : {}),
+    ...(item.maskType ? { maskType: item.maskType } : {}),
+    ...(allowOpacityFade ? { allowOpacityFade: true } : {}),
     ...(typeof item.customRenderer === "string" && item.customRenderer.trim()
       ? { customRenderer: item.customRenderer.trim() }
       : {}),

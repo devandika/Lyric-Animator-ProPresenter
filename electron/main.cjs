@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, Menu, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, Menu, dialog, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const fs = require("fs");
 const path = require("path");
@@ -37,9 +37,11 @@ const {
   getDiscoveredDevices,
   testProPresenterEndpoint
 } = require("./networkDiscovery.cjs");
+const { registerMotionStudioIpc } = require("./motion/motionIpc.cjs");
 
 let mainWindow = null;
 let projectorWindow = null;
+let motionStudioController = null;
 let livePopoutWindow = null;
 let hasCheckedStartupUpdate = false;
 let currentUpdateState = {
@@ -349,9 +351,11 @@ function resolveElectronDisplayForWindows(winDisp) {
 }
 
 let isNativeDialogOpen = false;
+let isMotionStudioModeActive = false;
 
 function enforceAlwaysOnTop(win) {
   if (!win || win.isDestroyed() || win.isMinimized() || isNativeDialogOpen) return;
+  if (win === mainWindow && isMotionStudioModeActive) return;
   try {
     win.setAlwaysOnTop(true, "screen-saver", 1);
     if (typeof win.setVisibleOnAllWorkspaces === "function") {
@@ -944,6 +948,37 @@ app.whenReady().then(() => {
   buildAndSetAppMenu();
   createMainWindow();
 
+  // Isolated Motion Lyric Studio sub-app IPC & window manager
+  ipcMain.on("motion-set-studio-mode", (_event, active) => {
+    isMotionStudioModeActive = Boolean(active);
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try {
+      if (isMotionStudioModeActive) {
+        mainWindow.setAlwaysOnTop(false);
+      } else {
+        enforceAlwaysOnTop(mainWindow);
+      }
+    } catch (_) {}
+  });
+
+  motionStudioController = registerMotionStudioIpc({
+    ipcMain,
+    app,
+    dialog,
+    shell,
+    getMainWindow: () => mainWindow,
+    getProjectorWindow: () => projectorWindow,
+    iconPath: APP_ICON_PATH,
+    loadAppUrl: (win, queryStr) => {
+      const query = {};
+      for (const pair of String(queryStr || "").split("&")) {
+        const [k, v] = pair.split("=");
+        if (k) query[k] = v || "";
+      }
+      win.loadFile(path.join(__dirname, "../dist/index.html"), { query });
+    }
+  });
+
   // Initialize background local HTTP and WebSocket server for smartphone control
   remoteControlServer
     .init({
@@ -977,7 +1012,16 @@ app.whenReady().then(() => {
   });
 });
 
+app.on("before-quit", () => {
+  try {
+    motionStudioController?.dispose?.();
+  } catch (_) {}
+});
+
 app.on("will-quit", () => {
+  try {
+    motionStudioController?.dispose?.();
+  } catch (_) {}
   stopProPresenterDiscovery();
   remoteControlServer.close();
 });

@@ -1,0 +1,1262 @@
+/**
+ * Deterministic 60fps After Effects-Style Canvas 2D Rendering Engine
+ * Renders identical frames for live studio preview, timeline scrubbing,
+ * WebM VP9 Alpha rendering, and .MOV Alpha export.
+ */
+
+import {
+  isLegacyPresetEntrance,
+  getLegacyPresetByEntranceId,
+  evalLegacyPresetEntrance,
+  computeStaggerWeight
+} from "./legacyPresetAdapter.js";
+
+// ─── AE Easing Curves ────────────────────────────────────────────────────────
+function clamp01(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+export function evalEasing(tRaw, easing = "snappy-pop") {
+  const t = clamp01(tRaw);
+  switch (easing) {
+    case "expo-out":
+      return t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+    case "elastic-overshoot": {
+      if (t === 0 || t === 1) return t;
+      // AE expression style damped overshoot (amp=0.14, freq=2.2, decay=6.5)
+      const base = 1 - Math.pow(1 - t, 3);
+      const wobble = Math.sin(t * Math.PI * 2.4) * Math.exp(-t * 5.2) * 0.18;
+      return base + wobble;
+    }
+    case "smooth-cinema":
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    case "punch-back": {
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    }
+    case "snappy-pop":
+    default:
+      // Fast attack, long cinematic settle
+      return 1 - Math.pow(1 - t, 4);
+  }
+}
+
+function buildCanvasFont(weight, sizePx, fontFamily, italic = false) {
+  const style = italic ? "italic " : "";
+  const safeFamily = fontFamily ? `"${fontFamily}", "Montserrat", sans-serif` : `"Montserrat", sans-serif`;
+  return `${style}${weight || 700} ${Math.max(12, Math.round(sizePx))}px ${safeFamily}`;
+}
+
+function measureTrackedText(ctx, text, trackingPx) {
+  if (!text) return 0;
+  const baseW = ctx.measureText(text).width;
+  if (!trackingPx || text.length <= 1) return baseW;
+  return baseW + trackingPx * (text.length - 1);
+}
+
+function drawTrackedText(ctx, text, x, y, trackingPx, mode = "fill") {
+  if (!text) return;
+  if (!trackingPx || Math.abs(trackingPx) < 0.25) {
+    if (mode === "stroke") ctx.strokeText(text, x, y);
+    else ctx.fillText(text, x, y);
+    return;
+  }
+  const totalW = measureTrackedText(ctx, text, trackingPx);
+  let cursorX = x - totalW / 2;
+  const prevAlign = ctx.textAlign;
+  ctx.textAlign = "left";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (mode === "stroke") ctx.strokeText(ch, cursorX, y);
+    else ctx.fillText(ch, cursorX, y);
+    cursorX += ctx.measureText(ch).width + trackingPx;
+  }
+  ctx.textAlign = prevAlign;
+}
+
+// ─── Scratch canvas pool for metallic sheen / turbulent effects ──────────────
+let scratchCanvas = null;
+let scratchCtx = null;
+
+function getScratchCanvas(w, h) {
+  if (typeof document === "undefined") return null;
+  if (!scratchCanvas) {
+    scratchCanvas = document.createElement("canvas");
+    scratchCtx = scratchCanvas.getContext("2d");
+  }
+  if (scratchCanvas.width !== w || scratchCanvas.height !== h) {
+    scratchCanvas.width = w;
+    scratchCanvas.height = h;
+  }
+  scratchCtx.clearRect(0, 0, w, h);
+  return { canvas: scratchCanvas, ctx: scratchCtx };
+}
+
+/**
+ * Determine which phrases are visible at `timeSec` and their smooth exit progress.
+ */
+function resolveVisiblePhrases(slideSpec, timeSec) {
+  const phrases = slideSpec.phrases || [];
+  if (phrases.length === 0) return [];
+
+  if (slideSpec.phraseMode === "sequential") {
+    return phrases
+      .map((phrase, idx) => {
+        const isLast = idx === phrases.length - 1;
+        const start = phrase.startTime ?? 0;
+        const phraseDur = Math.max(0.3, Number(phrase.duration ?? slideSpec.animation?.animDurationSec ?? 1.0));
+        const end = start + phraseDur;
+        // Match Out duration to the phrase's In duration so exit feels balanced and smooth
+        const exitDur = phraseDur;
+        if (timeSec < start - 0.02) return null;
+        if (!isLast && timeSec > end + exitDur) return null;
+
+        let exitProgress = 0; // 0 = fully present, 1 = fully exited
+        if (!isLast && timeSec > end) {
+          exitProgress = clamp01((timeSec - end) / exitDur);
+        }
+        const exitAlpha = 1 - evalEasing(exitProgress, "smooth-cinema");
+        return { phrase, idx, exitAlpha, exitProgress };
+      })
+      .filter(Boolean);
+  }
+
+  // build-up mode: all phrases stay on screen once their startTime passes
+  return phrases.map((phrase, idx) => ({
+    phrase,
+    idx,
+    exitAlpha: 1,
+    exitProgress: 0
+  }));
+}
+
+/**
+ * Compute AE Idle Expression transforms (Slow Camera Push-In, Wiggle, Beat Pulse, Float).
+ */
+function computeIdleTransform(slideSpec, timeSec) {
+  const idle = slideSpec.idle || { type: "none", intensity: 0 };
+  const intensity = Number(idle.intensity || 0);
+  if (idle.type === "none" || intensity <= 0) {
+    return { dx: 0, dy: 0, scale: 1, rotDeg: 0 };
+  }
+
+  const bpm = Math.max(45, Math.min(200, Number(slideSpec.bpm || 80)));
+  const beatFreq = bpm / 60;
+
+  switch (idle.type) {
+    case "slow-push": {
+      const dur = Math.max(2, slideSpec.totalDurationSec || 4.5);
+      const progress = clamp01(timeSec / dur);
+      return {
+        dx: 0,
+        dy: -8 * intensity * progress,
+        scale: 1 + 0.065 * intensity * progress,
+        rotDeg: 0
+      };
+    }
+    case "wiggle": {
+      // Smooth multi-octave organic AE wiggle (no high-frequency twitch)
+      const f = 1.15;
+      const dx =
+        (Math.sin(timeSec * f * 1.9) * 0.65 + Math.sin(timeSec * f * 3.1 + 1.3) * 0.35) *
+        11 *
+        intensity;
+      const dy =
+        (Math.cos(timeSec * f * 1.6 + 0.5) * 0.65 + Math.sin(timeSec * f * 2.7 + 2.1) * 0.35) *
+        8 *
+        intensity;
+      const rotDeg = Math.sin(timeSec * f * 1.2 + 0.8) * 1.1 * intensity;
+      return { dx, dy, scale: 1, rotDeg };
+    }
+    case "beat-pulse": {
+      // C1-continuous smooth beat breath (zero 1-frame snap/twitch at beatPhase=0)
+      const beatPhase = ((timeSec * beatFreq) % 1 + 1) % 1;
+      const shaped = Math.sin(Math.PI * Math.pow(beatPhase, 0.42));
+      const pulse = shaped * shaped * 0.036 * intensity;
+      return { dx: 0, dy: 0, scale: 1 + pulse, rotDeg: 0 };
+    }
+    case "float-drift": {
+      const dx = Math.sin(timeSec * 0.85) * 12 * intensity;
+      const dy = Math.cos(timeSec * 0.65) * 9 * intensity;
+      return { dx, dy, scale: 1 + Math.sin(timeSec * 0.5) * 0.015 * intensity, rotDeg: 0 };
+    }
+    default:
+      return { dx: 0, dy: 0, scale: 1, rotDeg: 0 };
+  }
+}
+
+/**
+ * Compute per-word entrance state (position offset, scale, alpha, tracking delta, clip, blur).
+ */
+function computeEntranceState(slideSpec, itemStart, timeSec, wordIndex, customDurSec = null) {
+  const anim = slideSpec.animation || {};
+  const type = anim.entranceType || "blur-rise";
+  const dur = Math.max(0.15, Number(customDurSec || anim.animDurationSec || 0.6));
+
+  if (isLegacyPresetEntrance(type)) {
+    const legacyState = evalLegacyPresetEntrance(type, itemStart, timeSec, dur);
+    if (legacyState) return legacyState;
+  }
+
+  const rawT = (timeSec - itemStart) / dur;
+  if (rawT <= 0) {
+    return { visible: false, alpha: 0, dx: 0, dy: 0, scaleX: 1, scaleY: 1, rotDeg: 0, trackingDelta: 0, blurPx: 0, clipRatio: 0, velocity: 0 };
+  }
+
+  const p = evalEasing(rawT, anim.easing || "snappy-pop");
+  const inv = 1 - clamp01(p);
+  const velocity = rawT < 1 ? Math.pow(1 - clamp01(rawT), 2) : 0;
+
+  switch (type) {
+    case "pop-slam":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 3.5),
+        dx: 0,
+        dy: inv * 24,
+        scaleX: 0.45 + 0.55 * p,
+        scaleY: 0.45 + 0.55 * p,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: velocity * 6,
+        clipRatio: 1,
+        velocity
+      };
+    case "perspective-slam":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 4.2),
+        dx: (wordIndex % 2 === 0 ? -1 : 1) * inv * 65,
+        dy: inv * -28,
+        scaleX: 1.85 - 0.85 * p,
+        scaleY: 1.55 - 0.55 * p,
+        rotDeg: (wordIndex % 2 === 0 ? -7 : 7) * inv,
+        trackingDelta: inv * 16,
+        blurPx: velocity * 14,
+        clipRatio: 1,
+        velocity
+      };
+    case "track-matte-up":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 4),
+        dx: 0,
+        dy: inv * 95,
+        scaleX: 1,
+        scaleY: 1,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: velocity * 5,
+        clipRatio: clamp01(p),
+        velocity
+      };
+    case "track-matte-split":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 3.5),
+        dx: (wordIndex % 2 === 0 ? -1 : 1) * inv * 110,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: velocity * 6,
+        clipRatio: clamp01(p),
+        velocity
+      };
+    case "tracking-contract":
+      return {
+        visible: true,
+        alpha: clamp01(p * 1.25),
+        dx: 0,
+        dy: inv * 18,
+        scaleX: 1 + inv * 0.08,
+        scaleY: 1,
+        rotDeg: 0,
+        trackingDelta: inv * 34,
+        blurPx: velocity * 8,
+        clipRatio: 1,
+        velocity
+      };
+    case "turbulent-morph":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 2.8),
+        dx: 0,
+        dy: inv * 14,
+        scaleX: 1 + inv * 0.14,
+        scaleY: 1 - inv * 0.08,
+        rotDeg: 0,
+        trackingDelta: inv * 6,
+        blurPx: velocity * 7,
+        clipRatio: 1,
+        velocity,
+        turbulenceProgress: inv
+      };
+    case "cross-dissolve":
+      return {
+        visible: true,
+        alpha: clamp01(p),
+        dx: 0,
+        dy: inv * 12,
+        scaleX: 1,
+        scaleY: 1,
+        rotDeg: 0,
+        trackingDelta: inv * 3,
+        blurPx: inv * 4,
+        clipRatio: 1,
+        velocity: velocity * 0.3
+      };
+    case "kinetic-slide-left":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 3.5),
+        dx: inv * 150,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: velocity * 10,
+        clipRatio: 1,
+        velocity
+      };
+    case "echo-expand":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 2.8),
+        dx: 0,
+        dy: 0,
+        scaleX: 0.86 + 0.14 * p,
+        scaleY: 0.86 + 0.14 * p,
+        rotDeg: 0,
+        trackingDelta: inv * 18,
+        blurPx: velocity * 6,
+        clipRatio: 1,
+        velocity,
+        echoSpread: p
+      };
+    case "char-stretch-snap":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 3.8),
+        dx: 0,
+        dy: inv * -18,
+        scaleX: 0.78 + 0.22 * p,
+        scaleY: 2.35 - 1.35 * p,
+        rotDeg: 0,
+        trackingDelta: inv * -4,
+        blurPx: velocity * 10,
+        clipRatio: 1,
+        velocity
+      };
+    case "char-rack-focus": {
+      const randDelay = ((wordIndex * 37) % 10) * 0.025;
+      const adjT = clamp01((timeSec - (itemStart + randDelay)) / dur);
+      const ap = evalEasing(adjT, "smooth-cinema");
+      const ainv = 1 - ap;
+      return {
+        visible: adjT > 0,
+        alpha: clamp01(ap * 1.15),
+        dx: 0,
+        dy: ainv * 10,
+        scaleX: 1.08 - 0.08 * ap,
+        scaleY: 1.08 - 0.08 * ap,
+        rotDeg: 0,
+        trackingDelta: ainv * 8,
+        blurPx: ainv * 24,
+        clipRatio: 1,
+        velocity: ainv * 0.4
+      };
+    }
+    case "outline-ignite":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 4.5),
+        dx: 0,
+        dy: inv * 14,
+        scaleX: 0.92 + 0.08 * p,
+        scaleY: 0.92 + 0.08 * p,
+        rotDeg: 0,
+        trackingDelta: inv * 12,
+        blurPx: velocity * 6,
+        clipRatio: 1,
+        velocity,
+        outlineOnlyPhase: rawT < 0.46 ? 1 - rawT / 0.46 : 0
+      };
+    case "glitch-block-reveal":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 5),
+        dx: rawT < 0.35 ? Math.sin(wordIndex * 19 + timeSec * 70) * 18 * inv : 0,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: 0,
+        clipRatio: 1,
+        velocity,
+        glitchPhase: rawT < 0.42 ? 1 - rawT / 0.42 : 0
+      };
+    case "italic-expand":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 3.2),
+        dx: inv * -26,
+        dy: 0,
+        scaleX: 0.36 + 0.64 * p,
+        scaleY: 1,
+        rotDeg: 0,
+        trackingDelta: inv * 30,
+        blurPx: velocity * 6,
+        clipRatio: 1,
+        velocity
+      };
+    case "blur-rise":
+    default:
+      return {
+        visible: true,
+        alpha: clamp01(p * 1.15),
+        dx: 0,
+        dy: inv * 46,
+        scaleX: 0.94 + 0.06 * p,
+        scaleY: 0.94 + 0.06 * p,
+        rotDeg: 0,
+        trackingDelta: inv * 5,
+        blurPx: inv * 16,
+        clipRatio: 1,
+        velocity
+      };
+  }
+}
+
+/**
+ * Draw a single styled word with AE effects (Echo Stack, RGB Split, Deep Glow, Stroke, Sheen).
+ */
+function drawStyledWord(ctx, wordText, x, y, opts) {
+  const {
+    font,
+    color,
+    tracking,
+    strokeWidth,
+    strokeColor,
+    glowIntensity,
+    glowColor,
+    rgbSplit,
+    shadowBlur,
+    shadowOpacity,
+    echoCount,
+    echoSpread,
+    lineHeightPx,
+    motionBlur,
+    velocity,
+    sheenIntensity,
+    timeSec,
+    turbulencePx,
+    outlineOnlyPhase = 0,
+    glitchPhase = 0,
+    gradientSweep = 0,
+    secondaryColor = ""
+  } = opts;
+
+  ctx.font = font;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  // 0. Scanline Glitch Block Reveal (horizontal RGB glitch bars before snapping to text)
+  if (glitchPhase > 0.05) {
+    const gw = Math.max(80, measureTrackedText(ctx, wordText, tracking));
+    const gh = Math.max(24, lineHeightPx * 0.72);
+    ctx.save();
+    for (let b = 0; b < 3; b++) {
+      const bx = -gw / 2 + Math.sin(timeSec * 60 + b * 3.1) * 28 * glitchPhase;
+      const by = -gh / 2 + (b * gh) / 3;
+      const bw = gw * (0.45 + ((b * 29) % 5) * 0.12);
+      ctx.fillStyle = b === 0 ? "#00e5ff" : b === 1 ? color : "#ff2a55";
+      ctx.globalAlpha = 0.75 * glitchPhase;
+      ctx.fillRect(bx, by, bw, gh / 3 - 2);
+    }
+    ctx.restore();
+    if (glitchPhase > 0.55) return;
+  }
+
+  // 0.5 Outline-to-Solid Ignite (hollow stroke phase before solid fill ignites)
+  if (outlineOnlyPhase > 0.05) {
+    ctx.save();
+    ctx.strokeStyle = glowColor || color;
+    ctx.lineWidth = Math.max(2, strokeWidth || 2.5);
+    ctx.shadowColor = glowColor || color;
+    ctx.shadowBlur = Math.max(8, glowIntensity * 0.6);
+    drawTrackedText(ctx, wordText, x, y, tracking, "stroke");
+    ctx.restore();
+    return;
+  }
+
+  // 1. Echo Outline Stack (Serukan Namanya signature effect)
+  if (echoCount > 0) {
+    const spread = (echoSpread ?? 1) * lineHeightPx * 0.88;
+    ctx.save();
+    ctx.strokeStyle = glowColor || color;
+    ctx.lineWidth = Math.max(1.5, strokeWidth || 2);
+    const prevAlpha = ctx.globalAlpha;
+    for (let e = 1; e <= echoCount; e++) {
+      const fade = Math.max(0.08, 0.52 - e * 0.18);
+      ctx.globalAlpha = prevAlpha * fade;
+      ctx.shadowColor = glowColor || color;
+      ctx.shadowBlur = Math.max(4, glowIntensity * 0.35);
+      drawTrackedText(ctx, wordText, x, y - e * spread, tracking, "stroke");
+      drawTrackedText(ctx, wordText, x, y + e * spread, tracking, "stroke");
+    }
+    ctx.globalAlpha = prevAlpha;
+    ctx.restore();
+  }
+
+  // 2. Directional Motion Blur ghost trails during fast entrance
+  if (motionBlur > 0.05 && velocity > 0.08) {
+    ctx.save();
+    const steps = 3;
+    for (let s = 1; s <= steps; s++) {
+      ctx.globalAlpha *= 0.22 / s;
+      const offset = s * 9 * motionBlur * velocity;
+      ctx.fillStyle = color;
+      drawTrackedText(ctx, wordText, x - offset * 0.4, y + offset, tracking, "fill");
+    }
+    ctx.restore();
+  }
+
+  // 3. RGB Chromatic Aberration (Yesus Mulia / Terpujilah Nama-Mu Tuhan)
+  const activeRgb = rgbSplit * (1 + velocity * 1.8);
+  if (activeRgb >= 0.6) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha *= 0.52;
+    ctx.fillStyle = "#ff2a55";
+    drawTrackedText(ctx, wordText, x - activeRgb, y, tracking, "fill");
+    ctx.fillStyle = "#00e5ff";
+    drawTrackedText(ctx, wordText, x + activeRgb, y, tracking, "fill");
+    ctx.restore();
+  }
+
+  // 4. Drop Shadow + Multi-pass Deep Glow
+  ctx.save();
+  if (shadowOpacity > 0 && shadowBlur > 0) {
+    ctx.shadowColor = `rgba(0, 0, 0, ${clamp01(shadowOpacity)})`;
+    ctx.shadowBlur = shadowBlur;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = Math.round(shadowBlur * 0.25);
+  }
+
+  if (strokeWidth > 0) {
+    ctx.lineJoin = "round";
+    ctx.lineWidth = strokeWidth * 2;
+    ctx.strokeStyle = strokeColor || "#000000";
+    drawTrackedText(ctx, wordText, x, y, tracking, "stroke");
+  }
+
+  // Deep Glow Bloom pass
+  if (glowIntensity > 0) {
+    ctx.save();
+    ctx.shadowColor = glowColor || color;
+    ctx.shadowBlur = glowIntensity * 1.4;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.fillStyle = color;
+    drawTrackedText(ctx, wordText, x, y, tracking, "fill");
+    ctx.restore();
+  }
+
+  // Crisp core fill (with optional Dual-Tone Gradient Sweep or Turbulent horizontal ripple slices)
+  if (gradientSweep > 0.05) {
+    const gw = Math.max(120, measureTrackedText(ctx, wordText, tracking));
+    const shift = Math.sin(timeSec * 1.4) * gw * 0.35;
+    const grad = ctx.createLinearGradient(x - gw / 2 + shift, y, x + gw / 2 + shift, y);
+    grad.addColorStop(0, color);
+    grad.addColorStop(0.5, secondaryColor || glowColor || "#fdba74");
+    grad.addColorStop(1, color);
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = color;
+  }
+  if (turbulencePx > 1.2) {
+    const slices = 7;
+    const bandH = Math.max(10, lineHeightPx / slices);
+    for (let i = 0; i < slices; i++) {
+      const sy = y - lineHeightPx * 0.6 + i * bandH;
+      const wave = Math.sin(i * 1.9 + timeSec * 18) * turbulencePx;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x - 1000, sy, 2000, bandH + 1);
+      ctx.clip();
+      drawTrackedText(ctx, wordText, x + wave, y, tracking, "fill");
+      ctx.restore();
+    }
+  } else {
+    drawTrackedText(ctx, wordText, x, y, tracking, "fill");
+  }
+  ctx.restore();
+
+  // 5. Metallic Light Sheen sweep (Jangan Lelah signature effect)
+  if (sheenIntensity > 0.05) {
+    const w = Math.ceil(measureTrackedText(ctx, wordText, tracking) + 80);
+    const h = Math.ceil(lineHeightPx * 1.5);
+    const scratch = getScratchCanvas(Math.max(32, w), Math.max(32, h));
+    if (scratch) {
+      const sctx = scratch.ctx;
+      sctx.font = font;
+      sctx.textAlign = "center";
+      sctx.textBaseline = "middle";
+      sctx.fillStyle = "#ffffff";
+      drawTrackedText(sctx, wordText, scratch.canvas.width / 2, scratch.canvas.height / 2, tracking, "fill");
+
+      sctx.globalCompositeOperation = "source-atop";
+      const sweepPos = ((timeSec * 0.65) % 1.8) - 0.4;
+      const gx = sweepPos * scratch.canvas.width;
+      const grad = sctx.createLinearGradient(gx - 90, 0, gx + 90, scratch.canvas.height);
+      grad.addColorStop(0, "rgba(255,255,255,0)");
+      grad.addColorStop(0.5, `rgba(255,255,255,${clamp01(sheenIntensity * 0.78)})`);
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      sctx.fillStyle = grad;
+      sctx.fillRect(0, 0, scratch.canvas.width, scratch.canvas.height);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha *= 0.65;
+      ctx.drawImage(scratch.canvas, x - scratch.canvas.width / 2, y - scratch.canvas.height / 2);
+      ctx.restore();
+    }
+  }
+}
+
+function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height, options, idle) {
+  const globalTypo = slideSpec.typography || {};
+  const transform = slideSpec.transform || {};
+  const effects = slideSpec.effects || {};
+  const layoutMode = slideSpec.layoutMode || "centered-hero";
+  const scaleGlobal = width / 1920;
+
+  // Flatten phrase entries into visual lines, carrying per-phrase override if `independent` is true
+  const visualLines = [];
+  phraseEntries.forEach(({ phrase, idx: phraseIdx, exitAlpha, exitProgress = 0 }) => {
+    const ov = phrase.independent && phrase.styleOverride ? phrase.styleOverride : null;
+    const lineTypo = ov ? { ...globalTypo, ...ov } : globalTypo;
+    const lineAnimType = ov?.entranceType || slideSpec.animation?.entranceType || "blur-rise";
+    const lineAnimUnit = ov?.unit || slideSpec.animation?.unit || "word";
+    const lineEasing = ov?.easing || slideSpec.animation?.easing || "snappy-pop";
+    const lineEffects = ov?.effects ? { ...effects, ...ov.effects } : effects;
+    // Per-line position offset ALWAYS applies (even when style is linked/Gabung)
+    const lineOffsetX = Number(phrase.offsetX ?? phrase.styleOverride?.offsetX ?? 0);
+    const lineOffsetY = Number(phrase.offsetY ?? phrase.styleOverride?.offsetY ?? 0);
+
+    const lineMap = new Map();
+    (phrase.words || []).forEach((w) => {
+      const lIdx = w.lineIndex ?? 0;
+      if (!lineMap.has(lIdx)) lineMap.set(lIdx, []);
+      lineMap.get(lIdx).push(w);
+    });
+    const sortedKeys = [...lineMap.keys()].sort((a, b) => a - b);
+    sortedKeys.forEach((k) => {
+      visualLines.push({
+        phraseIdx,
+        words: lineMap.get(k),
+        exitAlpha,
+        exitProgress,
+        phraseStart: phrase.startTime ?? 0,
+        phraseDuration: phrase.duration ?? 1.2,
+        lineTypo,
+        lineAnimType,
+        lineAnimUnit,
+        lineEasing,
+        lineEffects,
+        lineOffsetX,
+        lineOffsetY
+      });
+    });
+  });
+
+  if (visualLines.length === 0) return;
+
+  const safeMaxWidth =
+    width * (layoutMode === "editorial-left" || layoutMode === "vertical-list" ? 0.72 : 0.84);
+
+  const lineLayouts = visualLines.map((lineObj, lineIdx) => {
+    const typo = lineObj.lineTypo;
+    const baseFontSize = Number(typo.fontSize || 96) * scaleGlobal;
+    const heroScale = Number(typo.heroScale || 1.45);
+    const lineHeightRatio = Number(typo.lineHeight || 1.12);
+    const trackingBase = Number(typo.letterSpacing || 2) * scaleGlobal;
+
+    const hasHero = lineObj.words.some((w) => w.isHero);
+    const allHero = lineObj.words.every((w) => w.isHero);
+
+    let lineFontMult = 1;
+    if (layoutMode === "centered-hero" && allHero && visualLines.length > 1) {
+      lineFontMult = heroScale * 0.92;
+    } else if (layoutMode === "anchor-swap" && lineIdx > 0) {
+      lineFontMult = heroScale;
+    }
+
+    const measuredWords = lineObj.words.map((w) => {
+      const displayText = typo.uppercase ? w.text.toUpperCase() : w.text;
+      const isHero = Boolean(w.isHero);
+      let wSize = baseFontSize * lineFontMult * Number(w.scaleOverride || 1);
+      if (isHero && !allHero && layoutMode !== "stacked-poster") {
+        wSize *= Math.min(1.45, Math.max(1.05, heroScale * 0.85));
+      }
+      const weight = isHero ? typo.heroFontWeight || 900 : typo.fontWeight || 600;
+      const family =
+        isHero && typo.italicHero && typo.secondaryFontFamily
+          ? typo.secondaryFontFamily
+          : layoutMode === "anchor-swap" && lineIdx > 0 && typo.secondaryFontFamily
+          ? typo.secondaryFontFamily
+          : typo.fontFamily || "Montserrat";
+      const italic = Boolean(isHero && typo.italicHero);
+      const font = buildCanvasFont(weight, wSize, family, italic);
+      ctx.font = font;
+      const lineScaleX = Number(typo.scaleX || 1);
+      const wWidth = measureTrackedText(ctx, displayText, trackingBase) * lineScaleX;
+      return {
+        word: w,
+        displayText,
+        isHero,
+        fontSize: wSize,
+        weight,
+        family,
+        italic,
+        font,
+        width: wWidth
+      };
+    });
+
+    const lineScaleX = Number(typo.scaleX || 1);
+    const spaceWidth = Math.max(baseFontSize * 0.44, Math.max(0, trackingBase) * 1.8) * lineScaleX;
+    let totalLineWidth =
+      measuredWords.reduce((sum, mw) => sum + mw.width, 0) +
+      Math.max(0, measuredWords.length - 1) * spaceWidth;
+
+    let fitScale = 1;
+    if (layoutMode === "stacked-poster" && totalLineWidth > 0) {
+      const targetPosterW = width * 0.64;
+      fitScale = Math.min(1.55, Math.max(0.55, targetPosterW / totalLineWidth));
+    } else if (totalLineWidth > safeMaxWidth && totalLineWidth > 0) {
+      fitScale = safeMaxWidth / totalLineWidth;
+    }
+
+    const maxWordSize = Math.max(...measuredWords.map((mw) => mw.fontSize)) * fitScale;
+    const lineHeightPx = maxWordSize * lineHeightRatio * Number(typo.scaleY || 1);
+
+    return {
+      ...lineObj,
+      lineIdx,
+      hasHero,
+      measuredWords,
+      spaceWidth: spaceWidth * fitScale,
+      totalLineWidth: totalLineWidth * fitScale,
+      fitScale,
+      lineHeightPx,
+      trackingBase
+    };
+  });
+
+  const totalBlockHeight = lineLayouts.reduce((sum, l) => sum + l.lineHeightPx, 0);
+  const groupExitProgress = phraseEntries[0]?.exitProgress || 0;
+  const exitDriftY = -28 * evalEasing(groupExitProgress, "smooth-cinema") * scaleGlobal;
+  const exitScale = 1 - 0.04 * evalEasing(groupExitProgress, "smooth-cinema");
+
+  ctx.save();
+  const centerX = width / 2 + Number(transform.offsetX || 0) * scaleGlobal + idle.dx * scaleGlobal;
+  const centerY =
+    height / 2 + Number(transform.offsetY || 0) * scaleGlobal + idle.dy * scaleGlobal + exitDriftY;
+  ctx.translate(centerX, centerY);
+  ctx.rotate(((Number(transform.rotation || 0) + idle.rotDeg) * Math.PI) / 180);
+  ctx.scale(idle.scale * exitScale, idle.scale * exitScale);
+
+  // Volumetric Light Rays (CC Light Rays behind text)
+  const lightRaysAmt = Number(effects.lightRays || 0);
+  if (lightRaysAmt > 0.05) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const rayAngleShift = Math.sin(timeSec * 0.7) * 0.18;
+    const rayCount = 12;
+    const maxLen = width * 0.48;
+    for (let r = 0; r < rayCount; r++) {
+      const ang = (r / rayCount) * Math.PI * 2 + rayAngleShift;
+      const spread = 0.09 + (r % 3) * 0.03;
+      const grad = ctx.createRadialGradient(0, 0, 12, 0, 0, maxLen);
+      grad.addColorStop(0, `rgba(255, 250, 235, ${(0.24 * lightRaysAmt).toFixed(3)})`);
+      grad.addColorStop(1, "rgba(255, 250, 235, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, maxLen, ang - spread, ang + spread);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Solid Neon Repeat Wall (concert wall: 3 neon copies above & below crisp white center)
+  if (layoutMode === "repeat-wall" && lineLayouts.length > 0) {
+    const primaryLine = lineLayouts[0];
+    const wallText = primaryLine.measuredWords.map((mw) => mw.displayText).join(" ");
+    const wallTypo = primaryLine.lineTypo;
+    const wallFontSize = Math.max(...primaryLine.measuredWords.map((mw) => mw.fontSize)) * primaryLine.fitScale;
+    const wallFont = buildCanvasFont(wallTypo.heroFontWeight || 900, wallFontSize, wallTypo.fontFamily, false);
+    const stepY = primaryLine.lineHeightPx * 0.92;
+    const wallColor = effects.repeatWallColor || effects.glowColor || "#ec4899";
+    ctx.save();
+    ctx.font = wallFont;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = wallColor;
+    for (let row = 1; row <= 3; row++) {
+      ctx.globalAlpha = Math.max(0.25, 0.92 - row * 0.12) * (primaryLine.exitAlpha ?? 1);
+      drawTrackedText(ctx, wallText, 0, -row * stepY, primaryLine.trackingBase, "fill");
+      drawTrackedText(ctx, wallText, 0, row * stepY, primaryLine.trackingBase, "fill");
+    }
+    ctx.restore();
+  }
+
+  let cursorY = -totalBlockHeight / 2;
+  let globalWordIdx = 0;
+
+  lineLayouts.forEach((line, lIdx) => {
+    const typo = line.lineTypo;
+    const lineY = cursorY + line.lineHeightPx / 2 + line.lineOffsetY * scaleGlobal;
+    cursorY += line.lineHeightPx;
+
+    let lineStartX = -line.totalLineWidth / 2 + line.lineOffsetX * scaleGlobal;
+    if (layoutMode === "editorial-left" || layoutMode === "vertical-list") {
+      lineStartX = -width * 0.34 + line.lineOffsetX * scaleGlobal;
+    } else if (layoutMode === "stepped-serif") {
+      const stepOffset = (lIdx - (lineLayouts.length - 1) / 2) * (width * 0.09);
+      lineStartX = -line.totalLineWidth / 2 + stepOffset + line.lineOffsetX * scaleGlobal;
+    }
+
+    // Record hit-box in normalized 1920x1080 space for direct per-line canvas dragging
+    if (Array.isArray(options.hitBoxes)) {
+      const boxCenterX1920 = (centerX + lineStartX + line.totalLineWidth / 2) / scaleGlobal;
+      const boxCenterY1920 = (centerY + lineY) / scaleGlobal;
+      const boxW1920 = Math.max(180, line.totalLineWidth / scaleGlobal);
+      const boxH1920 = Math.max(60, line.lineHeightPx / scaleGlobal);
+      options.hitBoxes.push({
+        phraseIdx: line.phraseIdx,
+        x: boxCenterX1920 - boxW1920 / 2,
+        y: boxCenterY1920 - boxH1920 / 2,
+        width: boxW1920,
+        height: boxH1920,
+        centerX: boxCenterX1920,
+        centerY: boxCenterY1920
+      });
+    }
+
+    let wordCursorX = lineStartX;
+    const animUnit = line.lineAnimUnit || slideSpec.animation?.unit || "word";
+    const lineEff = line.lineEffects || effects;
+    const lineAnimSpec = {
+      ...slideSpec,
+      animation: {
+        ...slideSpec.animation,
+        entranceType: line.lineAnimType,
+        easing: line.lineEasing || slideSpec.animation?.easing,
+        unit: animUnit
+      }
+    };
+    const legacyPreset = getLegacyPresetByEntranceId(line.lineAnimType);
+    const staggerOrder = legacyPreset?.enter?.order || "forward";
+    const isPreview = Boolean(options.isPreview);
+
+    // ── UNIFIED PER-LINE RENDERING PATH (whole line transforms together as ONE unit) ──
+    if (animUnit === "line") {
+      const effectiveAnimDur = Math.max(0.2, line.phraseDuration || 1.0);
+      const ent = computeEntranceState(
+        lineAnimSpec,
+        line.phraseStart,
+        timeSec,
+        lIdx,
+        effectiveAnimDur
+      );
+      if (!ent.visible || ent.alpha * line.exitAlpha <= 0.01) return;
+
+      const lineCenterX = lineStartX + line.totalLineWidth / 2;
+      const lineScaleX = Number(typo.scaleX || 1);
+      const lineScaleY = Number(typo.scaleY || 1);
+      const finalAlpha = clamp01(ent.alpha * line.exitAlpha);
+
+      ctx.save();
+      ctx.globalAlpha = finalAlpha;
+
+      if (
+        line.lineAnimType === "track-matte-up" ||
+        line.lineAnimType === "track-matte-split" ||
+        ent.useClipMask
+      ) {
+        ctx.beginPath();
+        ctx.rect(
+          lineStartX - 80,
+          lineY - line.lineHeightPx * 0.65,
+          line.totalLineWidth + 160,
+          line.lineHeightPx * 1.3
+        );
+        ctx.clip();
+      }
+
+      const drawLineX = lineCenterX + ent.dx * scaleGlobal;
+      const drawLineY = lineY + ent.dy * scaleGlobal;
+      ctx.translate(drawLineX, drawLineY);
+      if (ent.rotDeg) ctx.rotate((ent.rotDeg * Math.PI) / 180);
+      if (ent.scaleX !== 1 || ent.scaleY !== 1 || lineScaleX !== 1 || lineScaleY !== 1) {
+        ctx.scale(lineScaleX * ent.scaleX, lineScaleY * ent.scaleY);
+      }
+
+      const effectiveBlur = ent.blurPx * scaleGlobal;
+      if (effectiveBlur > 0.6 && typeof ctx.filter !== "undefined") {
+        ctx.filter = `blur(${effectiveBlur.toFixed(1)}px)`;
+      }
+
+      // Re-measure entire line dynamically at current frame's tracking so letters + spaces expand/contract as ONE unified line from its true center
+      const curTracking = line.trackingBase * line.fitScale + ent.trackingDelta * scaleGlobal;
+      const safeScaleX = Math.max(0.1, lineScaleX);
+      const dynWordEntries = line.measuredWords.map((mw) => {
+        const finalFontSize = mw.fontSize * line.fitScale;
+        const finalFont = buildCanvasFont(mw.weight, finalFontSize, mw.family, mw.italic);
+        ctx.font = finalFont;
+        const dynWidthUnscaled = measureTrackedText(ctx, mw.displayText, curTracking);
+        return { mw, finalFont, dynWidthUnscaled };
+      });
+
+      const baseSpaceUnscaled = line.spaceWidth / safeScaleX;
+      const dynSpaceUnscaled = Math.max(
+        baseSpaceUnscaled * 0.5,
+        baseSpaceUnscaled + ent.trackingDelta * scaleGlobal * 1.4
+      );
+      const dynTotalLineWUnscaled =
+        dynWordEntries.reduce((sum, item) => sum + item.dynWidthUnscaled, 0) +
+        Math.max(0, dynWordEntries.length - 1) * dynSpaceUnscaled;
+
+      // Center the entire dynamic line at local X = 0 (or anchor left for left-aligned editorial layouts)
+      const isLeftAligned = layoutMode === "editorial-left" || layoutMode === "vertical-list";
+      let localCursorX = isLeftAligned
+        ? -(line.totalLineWidth / safeScaleX) / 2
+        : -dynTotalLineWUnscaled / 2;
+
+      dynWordEntries.forEach(({ mw, finalFont, dynWidthUnscaled }) => {
+        const wordLocalCenterX = localCursorX + dynWidthUnscaled / 2;
+        localCursorX += dynWidthUnscaled + dynSpaceUnscaled;
+
+        const wordColor =
+          mw.word.colorOverride ||
+          (mw.isHero ? typo.accentColor || typo.color || "#ffffff" : typo.color || "#ffffff");
+
+        const useEcho =
+          (layoutMode === "echo-stack" || (lineEff.echoCount || 0) > 0) &&
+          (mw.isHero || line.measuredWords.length === 1);
+        const turbulencePx =
+          Number(lineEff.turbulenceAmount || 0) * (ent.turbulenceProgress ?? ent.velocity * 0.7) * scaleGlobal;
+        const rawGlow = Number(lineEff.glowIntensity || 0) * scaleGlobal * (mw.isHero ? 1.25 : 0.85);
+
+        drawStyledWord(ctx, mw.displayText, wordLocalCenterX, 0, {
+          font: finalFont,
+          color: wordColor,
+          tracking: curTracking,
+          strokeWidth: Number(typo.strokeWidth || 0) * scaleGlobal,
+          strokeColor: typo.strokeColor || "#6b21a8",
+          glowIntensity: rawGlow,
+          glowColor: mw.isHero && typo.accentColor ? typo.accentColor : lineEff.glowColor || wordColor,
+          rgbSplit: Number(lineEff.rgbSplit || 0) * scaleGlobal,
+          shadowBlur: Number(lineEff.shadowBlur || 0) * scaleGlobal,
+          shadowOpacity: Number(lineEff.shadowOpacity || 0),
+          echoCount: useEcho ? Number(lineEff.echoCount || 2) : 0,
+          echoSpread: ent.echoSpread ?? 1,
+          lineHeightPx: line.lineHeightPx,
+          motionBlur: Number(lineEff.motionBlur || 0),
+          velocity: ent.velocity,
+          sheenIntensity: Number(lineEff.sheenIntensity || 0),
+          timeSec,
+          turbulencePx,
+          outlineOnlyPhase: ent.outlineOnlyPhase || 0,
+          glitchPhase: ent.glitchPhase || 0,
+          gradientSweep: Number(lineEff.gradientSweep || 0),
+          secondaryColor: typo.secondaryColor || ""
+        });
+      });
+
+      ctx.restore();
+      return;
+    }
+
+    const totalLineChars =
+      animUnit === "char"
+        ? line.measuredWords.reduce((sum, w) => sum + w.displayText.length, 0)
+        : 0;
+    let lineCharCursor = 0;
+
+    line.measuredWords.forEach((mw) => {
+      const scaledWordW = mw.width * line.fitScale;
+      const wordCenterX = wordCursorX + scaledWordW / 2;
+      const wordLeftX = wordCursorX;
+      wordCursorX += scaledWordW + line.spaceWidth;
+
+      const finalFontSize = mw.fontSize * line.fitScale;
+      const finalFont = buildCanvasFont(mw.weight, finalFontSize, mw.family, mw.italic);
+      const wordColor =
+        mw.word.colorOverride ||
+        (mw.isHero ? typo.accentColor || typo.color || "#ffffff" : typo.color || "#ffffff");
+      const isPreview = Boolean(options.isPreview);
+
+      // ── PER-CHARACTER RENDERING PATH ──
+      if (animUnit === "char" && mw.displayText.length > 0) {
+        const chars = Array.from(mw.displayText);
+        const lineScaleX = Number(typo.scaleX || 1);
+        const lineScaleY = Number(typo.scaleY || 1);
+        const scaledTracking = line.trackingBase * line.fitScale;
+        ctx.font = finalFont;
+
+        // Measure each glyph width in scaled space so word width matches exactly
+        const charWidths = chars.map((ch) => ctx.measureText(ch).width * lineScaleX);
+        const rawTotal =
+          charWidths.reduce((a, b) => a + b, 0) +
+          Math.max(0, chars.length - 1) * scaledTracking * lineScaleX;
+        const normFactor = rawTotal > 0 ? scaledWordW / rawTotal : 1;
+
+        let charCursorX = wordLeftX;
+        const phraseDur = Math.max(0.25, line.phraseDuration || 1.2);
+        const charAnimDur = Math.max(0.18, Math.min(1.1, phraseDur * 0.45));
+        const staggerSpan = Math.max(0.05, phraseDur - charAnimDur);
+
+        chars.forEach((ch, cIdx) => {
+          const cw = charWidths[cIdx] * normFactor;
+          const charCenterX = charCursorX + cw / 2;
+          charCursorX += cw + scaledTracking * lineScaleX * normFactor;
+
+          const charGlobalIdx = lineCharCursor++;
+          const weight = computeStaggerWeight(charGlobalIdx, totalLineChars, staggerOrder);
+          const charStart = line.phraseStart + weight * staggerSpan;
+
+          const ent = computeEntranceState(
+            lineAnimSpec,
+            charStart,
+            timeSec,
+            charGlobalIdx,
+            charAnimDur
+          );
+          if (!ent.visible || ent.alpha * line.exitAlpha <= 0.01) return;
+
+          ctx.save();
+          ctx.globalAlpha = clamp01(ent.alpha * line.exitAlpha);
+
+          if (
+            line.lineAnimType === "track-matte-up" ||
+            line.lineAnimType === "track-matte-split" ||
+            ent.useClipMask
+          ) {
+            ctx.beginPath();
+            ctx.rect(
+              charCenterX - cw * 1.6 - 30,
+              lineY - line.lineHeightPx * 0.62,
+              cw * 3.2 + 60,
+              line.lineHeightPx * 1.24
+            );
+            ctx.clip();
+          }
+
+          const drawX = charCenterX + ent.dx * scaleGlobal;
+          const drawY = lineY + ent.dy * scaleGlobal;
+          ctx.translate(drawX, drawY);
+          if (ent.rotDeg) ctx.rotate((ent.rotDeg * Math.PI) / 180);
+
+          const sx = lineScaleX * ent.scaleX;
+          const sy = lineScaleY * ent.scaleY;
+          if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+
+          const effectiveBlur = ent.blurPx * scaleGlobal;
+          if (effectiveBlur > (isPreview ? 2.4 : 0.6) && typeof ctx.filter !== "undefined") {
+            const cappedBlur = isPreview ? Math.min(8, effectiveBlur) : effectiveBlur;
+            ctx.filter = `blur(${cappedBlur.toFixed(1)}px)`;
+          }
+
+          const rawGlow = Number(lineEff.glowIntensity || 0) * scaleGlobal * (mw.isHero ? 1.25 : 0.85);
+          drawStyledWord(ctx, ch, 0, 0, {
+            font: finalFont,
+            color: wordColor,
+            tracking: 0,
+            strokeWidth: Number(typo.strokeWidth || 0) * scaleGlobal,
+            strokeColor: typo.strokeColor || "#6b21a8",
+            glowIntensity: rawGlow,
+            glowColor: mw.isHero && typo.accentColor ? typo.accentColor : lineEff.glowColor || wordColor,
+            rgbSplit: Number(lineEff.rgbSplit || 0) * scaleGlobal,
+            shadowBlur: Number(lineEff.shadowBlur || 0) * scaleGlobal,
+            shadowOpacity: Number(lineEff.shadowOpacity || 0),
+            echoCount: 0,
+            echoSpread: 1,
+            lineHeightPx: line.lineHeightPx,
+            motionBlur: Number(lineEff.motionBlur || 0),
+            velocity: ent.velocity,
+            sheenIntensity: 0,
+            timeSec,
+            turbulencePx: 0,
+            outlineOnlyPhase: ent.outlineOnlyPhase || 0,
+            glitchPhase: ent.glitchPhase || 0,
+            gradientSweep: Number(lineEff.gradientSweep || 0),
+            secondaryColor: typo.secondaryColor || ""
+          });
+
+          ctx.restore();
+        });
+        return;
+      }
+
+      // ── PER-WORD / PER-LINE RENDERING PATH ──
+      const isLineUnit = animUnit === "line";
+      const unitStart = isLineUnit ? line.phraseStart : mw.word.startTime ?? line.phraseStart;
+      // Tie entrance animation duration directly to the track bar length (or word duration inside bar)
+      const effectiveAnimDur = isLineUnit
+        ? Math.max(0.2, line.phraseDuration || 1.0)
+        : Math.max(0.18, mw.word.duration || Math.min(1.2, (line.phraseDuration || 1.0) * 0.65));
+
+      const ent = computeEntranceState(
+        lineAnimSpec,
+        unitStart,
+        timeSec,
+        globalWordIdx,
+        effectiveAnimDur
+      );
+      globalWordIdx++;
+
+      if (!ent.visible || ent.alpha * line.exitAlpha <= 0.01) return;
+
+      const finalAlpha = clamp01(ent.alpha * line.exitAlpha);
+
+      ctx.save();
+      ctx.globalAlpha = finalAlpha;
+
+      if (
+        line.lineAnimType === "track-matte-up" ||
+        line.lineAnimType === "track-matte-split" ||
+        ent.useClipMask
+      ) {
+        ctx.beginPath();
+        ctx.rect(
+          wordCenterX - scaledWordW * 0.85 - 60,
+          lineY - line.lineHeightPx * 0.62,
+          scaledWordW * 1.7 + 120,
+          line.lineHeightPx * 1.24
+        );
+        ctx.clip();
+      }
+
+      const drawX = wordCenterX + ent.dx * scaleGlobal;
+      const drawY = lineY + ent.dy * scaleGlobal;
+      ctx.translate(drawX, drawY);
+      if (ent.rotDeg) ctx.rotate((ent.rotDeg * Math.PI) / 180);
+
+      const sx = Number(typo.scaleX || 1) * ent.scaleX;
+      const sy = Number(typo.scaleY || 1) * ent.scaleY;
+      if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+
+      const effectiveBlur = ent.blurPx * scaleGlobal;
+      if (effectiveBlur > 0.6 && typeof ctx.filter !== "undefined") {
+        ctx.filter = `blur(${effectiveBlur.toFixed(1)}px)`;
+      }
+
+      const useEcho =
+        (layoutMode === "echo-stack" || (lineEff.echoCount || 0) > 0) &&
+        (mw.isHero || line.measuredWords.length === 1);
+
+      const turbulencePx =
+        Number(lineEff.turbulenceAmount || 0) * (ent.turbulenceProgress ?? ent.velocity * 0.7) * scaleGlobal;
+
+      const rawGlow = Number(lineEff.glowIntensity || 0) * scaleGlobal * (mw.isHero ? 1.25 : 0.85);
+
+      drawStyledWord(ctx, mw.displayText, 0, 0, {
+        font: finalFont,
+        color: wordColor,
+        tracking: line.trackingBase * line.fitScale + ent.trackingDelta * scaleGlobal,
+        strokeWidth: Number(typo.strokeWidth || 0) * scaleGlobal,
+        strokeColor: typo.strokeColor || "#6b21a8",
+        glowIntensity: isPreview ? Math.min(20, rawGlow) : rawGlow,
+        glowColor: mw.isHero && typo.accentColor ? typo.accentColor : lineEff.glowColor || wordColor,
+        rgbSplit: Number(lineEff.rgbSplit || 0) * scaleGlobal,
+        shadowBlur: isPreview
+          ? Math.min(14, Number(lineEff.shadowBlur || 0) * scaleGlobal)
+          : Number(lineEff.shadowBlur || 0) * scaleGlobal,
+        shadowOpacity: Number(lineEff.shadowOpacity || 0),
+        echoCount: useEcho ? Number(lineEff.echoCount || 2) : 0,
+        echoSpread: ent.echoSpread ?? 1,
+        lineHeightPx: line.lineHeightPx,
+        motionBlur: Number(lineEff.motionBlur || 0),
+        velocity: ent.velocity,
+        sheenIntensity: Number(lineEff.sheenIntensity || 0),
+        timeSec,
+        turbulencePx,
+        outlineOnlyPhase: ent.outlineOnlyPhase || 0,
+        glitchPhase: ent.glitchPhase || 0,
+        gradientSweep: Number(lineEff.gradientSweep || 0),
+        secondaryColor: typo.secondaryColor || ""
+      });
+
+      ctx.restore();
+    });
+  });
+
+  // Animated Kinetic Energy Accent Sparks swooshing around the text
+  const sparksAmt = Number(effects.accentSparks || 0);
+  if (sparksAmt > 0.05) {
+    ctx.save();
+    ctx.lineCap = "round";
+    const sparkColor = globalTypo.accentColor || "#facc15";
+    for (let s = 0; s < 4; s++) {
+      const phase = (timeSec * 0.9 + s * 0.43) % 1.4;
+      if (phase > 0.85) continue;
+      const alpha = Math.sin((phase / 0.85) * Math.PI) * sparksAmt * 0.85;
+      const side = s % 2 === 0 ? 1 : -1;
+      const sx = side * (width * (0.18 + (s % 3) * 0.07)) + Math.cos(phase * 3 + s) * 35 * scaleGlobal;
+      const sy = (s < 2 ? -1 : 1) * (totalBlockHeight * 0.55 + 24 * scaleGlobal);
+      ctx.globalAlpha = clamp01(alpha);
+      ctx.strokeStyle = s % 2 === 0 ? "#ffffff" : sparkColor;
+      ctx.lineWidth = (4 + (s % 2) * 3) * scaleGlobal;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(
+        sx + side * 48 * scaleGlobal,
+        sy - 28 * scaleGlobal,
+        sx + side * 84 * scaleGlobal * phase,
+        sy + 14 * scaleGlobal
+      );
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Main deterministic frame renderer.
+ * Always leaves background transparent (alpha=0) unless `previewBackground` is passed.
+ */
+export function renderMotionFrame(ctx, slideSpec, timeSec, width = 1920, height = 1080, options = {}) {
+  ctx.clearRect(0, 0, width, height);
+
+  if (options.previewBackground) {
+    ctx.fillStyle = options.previewBackground;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  if (!slideSpec || !slideSpec.text) return;
+
+  const visiblePhrases = resolveVisiblePhrases(slideSpec, timeSec);
+  if (visiblePhrases.length === 0) return;
+
+  const idle = computeIdleTransform(slideSpec, timeSec);
+
+  if (slideSpec.phraseMode === "sequential") {
+    // Render each sequential phrase centered independently so exiting phrases never cause vertical jumps
+    visiblePhrases.forEach((entry) => {
+      renderPhraseGroup(ctx, slideSpec, [entry], timeSec, width, height, options, idle);
+    });
+  } else {
+    renderPhraseGroup(ctx, slideSpec, visiblePhrases, timeSec, width, height, options, idle);
+  }
+}
