@@ -87,7 +87,10 @@ function registerMotionStudioIpc({ ipcMain, app, dialog, shell, getMainWindow, g
     // Prevent arbitrary external navigation inside Studio window
     studioWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     studioWindow.webContents.on("will-navigate", (event, targetUrl) => {
-      if (!String(targetUrl || "").startsWith("file://")) {
+      const urlStr = String(targetUrl || "");
+      const devUrl = String(process.env.VITE_DEV_SERVER_URL || "").trim();
+      const isAllowedDev = devUrl && urlStr.startsWith(devUrl);
+      if (!urlStr.startsWith("file://") && !isAllowedDev) {
         event.preventDefault();
       }
     });

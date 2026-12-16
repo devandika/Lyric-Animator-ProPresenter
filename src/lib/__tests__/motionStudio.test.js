@@ -7,7 +7,8 @@ import {
   classifySongSection,
   detectHeroWordIndices,
   generateSlideChoreography,
-  generateSongChoreography
+  generateSongChoreography,
+  syncSlidesFromProPresenter
 } from "../motion/autoChoreographer.js";
 import {
   alignWhisperToSlides,
@@ -17,7 +18,9 @@ import {
 import {
   computeTextHash,
   normalizeLyricMatchKey,
-  formatSlideMovFileBaseName
+  formatSlideMovFileBaseName,
+  findMatchingVersePositionSlides,
+  applySlideSettingsToTarget
 } from "../motion/motionSchema.js";
 import { renderMotionFrame } from "../motion/motionCanvasEngine.js";
 import { getGroupedLegacyEntrances, evalLegacyPresetEntrance } from "../motion/legacyPresetAdapter.js";
@@ -529,5 +532,250 @@ describe("Motion Lyric Studio — Project Store & Auto-Cleanup of Old Renders", 
     expect(updatedSlide2.audioStartSec).toBeCloseTo(29.88, 1);
     expect(updatedSlide2.audioStartSec).toBeGreaterThan(24.8);
     expect(updatedSlide2.audioStartSec).toBeLessThan(42.0);
+  });
+});
+
+describe("Motion Lyric Studio — Verse Position Matching & Apply Settings With Timeline", () => {
+  it("finds same-position slides across other verses/choruses", () => {
+    const slides = [
+      { groupName: "Verse 1", text: "Bait 1 baris 1" }, // 0 -> V1 pos 1
+      { groupName: "Verse 1", text: "Bait 1 baris 2" }, // 1 -> V1 pos 2
+      { groupName: "Chorus 1", text: "Reff 1 baris 1" }, // 2 -> C1 pos 1
+      { groupName: "Verse 2", text: "Bait 2 baris 1" }, // 3 -> V2 pos 1
+      { groupName: "Verse 2", text: "Bait 2 baris 2" }, // 4 -> V2 pos 2
+      { groupName: "Chorus 2", text: "Reff 2 baris 1" }, // 5 -> C2 pos 1
+      { groupName: "Bait 3", text: "Bait 3 baris 1" }   // 6 -> V3 pos 1
+    ];
+
+    const v1Slide1 = findMatchingVersePositionSlides(slides, 0);
+    expect(v1Slide1.posInGroup).toBe(1);
+    expect(v1Slide1.targetIndices).toEqual([3, 6]);
+    expect(v1Slide1.targetGroupNames).toEqual(["Verse 2", "Bait 3"]);
+
+    const v1Slide2 = findMatchingVersePositionSlides(slides, 1);
+    expect(v1Slide2.posInGroup).toBe(2);
+    expect(v1Slide2.targetIndices).toEqual([4]);
+
+    const c1Slide1 = findMatchingVersePositionSlides(slides, 2);
+    expect(c1Slide1.targetIndices).toEqual([5]);
+  });
+
+  it("copies style, timeline durations, phrase startTimes, and Sendiri overrides while keeping target lyrics and audioStartSec", () => {
+    const source = {
+      slideId: "v1-s1",
+      groupName: "Verse 1",
+      text: "Gita sorga bergema\nLahir Raja mulia",
+      audioStartSec: 12.5,
+      stylePackId: "kinetic-praise-slam",
+      layoutMode: "stacked-poster",
+      phraseMode: "sequential",
+      totalDurationSec: 6.4,
+      holdDurationSec: 2.1,
+      typography: { fontFamily: "Oswald", fontSize: 118, color: "#ffd166" },
+      transform: { offsetX: 10, offsetY: -20, rotation: 2 },
+      animation: { entranceType: "pop-slam", unit: "word", easing: "expo-out" },
+      effects: { glowIntensity: 35 },
+      idle: { type: "slow-push", intensity: 0.4 },
+      phrases: [
+        {
+          id: "p1",
+          text: "Gita sorga bergema",
+          startTime: 0.25,
+          duration: 2.4,
+          independent: true,
+          styleOverride: { typography: { fontSize: 132, color: "#ffea00" } },
+          words: [{ text: "Gita" }, { text: "sorga" }, { text: "bergema" }]
+        },
+        {
+          id: "p2",
+          text: "Lahir Raja mulia",
+          startTime: 2.9,
+          duration: 2.1,
+          independent: false,
+          styleOverride: {},
+          words: [{ text: "Lahir" }, { text: "Raja" }, { text: "mulia" }]
+        }
+      ]
+    };
+
+    const target = {
+      slideId: "v2-s1",
+      groupName: "Verse 2",
+      text: "Yang di sorga disembah\nKristus Raja yang baka\nLahir dalam dunia",
+      audioStartSec: 48.2,
+      stylePackId: "worship-cinema-glow",
+      layoutMode: "centered-hero",
+      phraseMode: "build-up",
+      totalDurationSec: 4.0,
+      holdDurationSec: 1.2,
+      typography: { fontFamily: "Montserrat", fontSize: 90, color: "#ffffff" },
+      transform: { offsetX: 0, offsetY: 0, rotation: 0 },
+      animation: { entranceType: "blur-rise", unit: "word", easing: "snappy-pop" },
+      effects: { glowIntensity: 10 },
+      idle: { type: "none", intensity: 0 },
+      phrases: [
+        {
+          id: "t1",
+          text: "Yang di sorga disembah",
+          startTime: 0,
+          duration: 1.5,
+          words: [{ text: "Yang" }, { text: "di" }, { text: "sorga" }, { text: "disembah" }]
+        },
+        {
+          id: "t2",
+          text: "Kristus Raja yang baka",
+          startTime: 1.5,
+          duration: 1.5,
+          words: [{ text: "Kristus" }, { text: "Raja" }, { text: "yang" }, { text: "baka" }]
+        },
+        {
+          id: "t3",
+          text: "Lahir dalam dunia",
+          startTime: 3.0,
+          duration: 1.0,
+          words: [{ text: "Lahir" }, { text: "dalam" }, { text: "dunia" }]
+        }
+      ]
+    };
+
+    const applied = applySlideSettingsToTarget(source, target, { includeTimeline: true });
+
+    // Lyrics, ID, groupName, and audioStartSec remain intact
+    expect(applied.slideId).toBe("v2-s1");
+    expect(applied.groupName).toBe("Verse 2");
+    expect(applied.text).toBe(target.text);
+    expect(applied.audioStartSec).toBe(48.2);
+    expect(applied.phrases[0].text).toBe("Yang di sorga disembah");
+
+    // Style & timeline copied identically
+    expect(applied.layoutMode).toBe("stacked-poster");
+    expect(applied.phraseMode).toBe("sequential");
+    expect(applied.totalDurationSec).toBe(6.4);
+    expect(applied.typography.fontFamily).toBe("Oswald");
+    expect(applied.phrases[0].startTime).toBe(0.25);
+    expect(applied.phrases[0].duration).toBe(2.4);
+    expect(applied.phrases[0].independent).toBe(true);
+    expect(applied.phrases[0].styleOverride.typography.fontSize).toBe(132);
+    expect(applied.phrases[1].startTime).toBe(2.9);
+    expect(applied.phrases[1].duration).toBe(2.1);
+
+    // Extra 3rd phrase in target is placed cleanly after phrase 2 without overlap
+    expect(applied.phrases[2].startTime).toBe(5.0);
+    expect(applied.phrases[2].duration).toBe(2.1);
+  });
+
+  it("outputs tight per-phrase and union bounding boxes via boundsOut in renderMotionFrame", () => {
+    const slide = generateSlideChoreography(
+      { text: "Gita sorga bergema\nLahir Raja mulia", groupName: "Verse 1", index: 0 },
+      "worship-cinema-glow",
+      { bpm: 76 }
+    );
+    const mockCtx = {
+      save() {},
+      restore() {},
+      clearRect() {},
+      fillRect() {},
+      translate() {},
+      rotate() {},
+      scale() {},
+      beginPath() {},
+      rect() {},
+      clip() {},
+      moveTo() {},
+      quadraticCurveTo() {},
+      stroke() {},
+      fillText() {},
+      strokeText() {},
+      createLinearGradient() {
+        return { addColorStop() {} };
+      },
+      measureText(txt) {
+        return { width: String(txt || "").length * 24 };
+      }
+    };
+    const boundsOut = { phrases: {}, union: null };
+    renderMotionFrame(mockCtx, slide, 2.0, 960, 540, { isPreview: true, boundsOut });
+
+    expect(boundsOut.phrases[0]).toBeTruthy();
+    expect(boundsOut.phrases[1]).toBeTruthy();
+    expect(boundsOut.phrases[0].width).toBeGreaterThan(0);
+    expect(boundsOut.phrases[0].width).toBeLessThan(1);
+    expect(boundsOut.phrases[0].height).toBeGreaterThan(0);
+    expect(boundsOut.phrases[0].height).toBeLessThan(0.5);
+    expect(boundsOut.union).toBeTruthy();
+    expect(boundsOut.union.height).toBeGreaterThan(boundsOut.phrases[0].height);
+    expect(boundsOut.union.y).toBeLessThanOrEqual(boundsOut.phrases[0].y);
+
+    // Early frame where only phrase 0 has started: union should tightly match phrase 0 only
+    const earlyBounds = { phrases: {}, union: null };
+    const earlyTime = (slide.phrases[0]?.startTime || 0) + 0.05;
+    if ((slide.phrases[1]?.startTime || 0) > earlyTime) {
+      renderMotionFrame(mockCtx, slide, earlyTime, 960, 540, { isPreview: true, boundsOut: earlyBounds });
+      expect(earlyBounds.phrases[0].visibleAtTime).toBe(true);
+      expect(earlyBounds.phrases[1].visibleAtTime).toBe(false);
+      expect(earlyBounds.union.height).toBeCloseTo(earlyBounds.phrases[0].height, 4);
+    }
+  });
+
+  it("refreshes edited ProPresenter slide (e.g. 1 line -> 2 lines) without resetting custom styles or touching other slides", () => {
+    const baseSlides = generateSongChoreography(
+      [
+        { uuid: "u-1", groupName: "Verse 1", text: "Hai dunia gembiralah" },
+        { uuid: "u-2", groupName: "Verse 1", text: "Dan sambut Rajamu" },
+        { uuid: "u-3", groupName: "Verse 1", text: "Di hatimu terimalah bersama bersyukur" }
+      ],
+      "worship-cinema-glow",
+      { bpm: 78 }
+    );
+    // Simulate user customizing Slide 1 (rendered) and Slide 3 (custom font, color, layout, audioStartSec, line 1 override)
+    baseSlides[0].renderState = { status: "rendered", webmPath: "s1.webm", movPath: "", renderedSpecHash: "abc" };
+    baseSlides[2].layoutMode = "stacked-poster";
+    baseSlides[2].typography = { ...baseSlides[2].typography, fontFamily: "Oswald", fontSize: 124, color: "#ffd166" };
+    baseSlides[2].audioStartSec = 24.5;
+    baseSlides[2].renderState = { status: "rendered", webmPath: "s3.webm", movPath: "", renderedSpecHash: "def" };
+    baseSlides[2].phrases[0] = {
+      ...baseSlides[2].phrases[0],
+      offsetX: 18,
+      offsetY: -12,
+      independent: true,
+      styleOverride: { typography: { color: "#38bdf8" } }
+    };
+
+    const existingSong = {
+      songId: "hai-dunia",
+      title: "Hai Dunia",
+      stylePackId: "worship-cinema-glow",
+      bpm: 78,
+      slides: baseSlides
+    };
+
+    // ProPresenter splits Slide 3 into 2 lines while Slide 1 & 2 stay identical
+    const incoming = [
+      { uuid: "u-1", groupName: "Verse 1", text: "Hai dunia gembiralah" },
+      { uuid: "u-2", groupName: "Verse 1", text: "Dan sambut Rajamu" },
+      { uuid: "u-3", groupName: "Verse 1", text: "Di hatimu terimalah\nBersama bersyukur" }
+    ];
+
+    const res = syncSlidesFromProPresenter(existingSong, incoming);
+    expect(res.unchangedCount).toBe(2);
+    expect(res.updatedCount).toBe(1);
+    expect(res.addedCount).toBe(0);
+
+    // Slide 1 untouched including rendered status
+    expect(res.slides[0].renderState.status).toBe("rendered");
+    expect(res.slides[0].renderState.webmPath).toBe("s1.webm");
+
+    // Slide 3 now has 2 phrases, but keeps ALL custom edits & marks only Slide 3 stale
+    expect(res.slides[2].phrases.length).toBe(2);
+    expect(res.slides[2].phrases[0].text).toBe("Di hatimu terimalah");
+    expect(res.slides[2].phrases[1].text).toBe("Bersama bersyukur");
+    expect(res.slides[2].layoutMode).toBe("stacked-poster");
+    expect(res.slides[2].typography.fontFamily).toBe("Oswald");
+    expect(res.slides[2].typography.fontSize).toBe(124);
+    expect(res.slides[2].audioStartSec).toBe(24.5);
+    expect(res.slides[2].phrases[0].offsetX).toBe(18);
+    expect(res.slides[2].phrases[0].independent).toBe(true);
+    expect(res.slides[2].phrases[0].styleOverride.typography.color).toBe("#38bdf8");
+    expect(res.slides[2].renderState.status).toBe("stale");
   });
 });

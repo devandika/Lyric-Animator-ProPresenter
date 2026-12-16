@@ -351,3 +351,126 @@ export function generateSongChoreography(slides, stylePackId, options = {}) {
     )
   );
 }
+
+/**
+ * Non-destructive ProPresenter slide sync:
+ * - Unchanged slides remain 100% untouched (styles, timeline, WebM cache).
+ * - Edited slides (e.g., 1 line split into 2 lines or typo fixed) preserve ALL
+ *   slide-level edits (typography, layout, animation, effects, idle, transform,
+ *   audioStartSec, duration) while rebuilding only `phrases` for the new text.
+ * - New slides inherit the song's stylePackId & bpm.
+ */
+export function syncSlidesFromProPresenter(existingSong, incomingSlides = []) {
+  const prevSlides = Array.isArray(existingSong?.slides) ? existingSong.slides : [];
+  const nextIncoming = Array.isArray(incomingSlides) ? incomingSlides : [];
+  const usedPrevIndices = new Set();
+
+  // First reserve exact UUID matches so shifted indices don't steal another slide's UUID
+  const uuidToPrevIdx = new Map();
+  prevSlides.forEach((s, i) => {
+    const u = String(s?.slideUuid || "").toLowerCase();
+    if (u && !uuidToPrevIdx.has(u)) uuidToPrevIdx.set(u, i);
+  });
+  const incomingUuids = new Set(
+    nextIncoming.map((p) => String(p?.uuid || "").toLowerCase()).filter(Boolean)
+  );
+
+  let unchangedCount = 0;
+  let updatedCount = 0;
+  let addedCount = 0;
+
+  const syncedSlides = nextIncoming.map((pSlide, idx) => {
+    const pUuid = String(pSlide?.uuid || "").toLowerCase();
+    let matchedIdx = -1;
+    if (pUuid && uuidToPrevIdx.has(pUuid) && !usedPrevIndices.has(uuidToPrevIdx.get(pUuid))) {
+      matchedIdx = uuidToPrevIdx.get(pUuid);
+    } else if (
+      idx < prevSlides.length &&
+      !usedPrevIndices.has(idx) &&
+      (!prevSlides[idx]?.slideUuid || !incomingUuids.has(String(prevSlides[idx].slideUuid).toLowerCase()))
+    ) {
+      matchedIdx = idx;
+    }
+
+    const prevSlide = matchedIdx >= 0 ? prevSlides[matchedIdx] : null;
+    if (matchedIdx >= 0) usedPrevIndices.add(matchedIdx);
+
+    const cleanText = normalizeLyricText(pSlide?.text || "");
+    const newTextHash = computeTextHash(cleanText);
+    const nextGroupName = String(pSlide?.groupName || prevSlide?.groupName || "Verse").trim() || "Verse";
+    const nextLabel = String(pSlide?.label || "").trim();
+
+    if (prevSlide && prevSlide.textHash === newTextHash) {
+      unchangedCount++;
+      return {
+        ...prevSlide,
+        index: idx,
+        slideUuid: pUuid || prevSlide.slideUuid || "",
+        groupName: nextGroupName,
+        label: nextLabel
+      };
+    }
+
+    if (prevSlide) {
+      updatedCount++;
+      const rebuilt = buildSlidePhrases(cleanText, {
+        section: classifySongSection(nextGroupName),
+        bpm: prevSlide.bpm || existingSong?.bpm || 80,
+        phraseMode: prevSlide.phraseMode || "build-up",
+        staggerSec: prevSlide.animation?.staggerSec
+      });
+      const prevPhrases = Array.isArray(prevSlide.phrases) ? prevSlide.phrases : [];
+      const mergedPhrases = rebuilt.phrases.map((newPh, pIdx) => {
+        const oldPh = prevPhrases[pIdx];
+        if (!oldPh) return newPh;
+        return {
+          ...newPh,
+          ...(Number.isFinite(Number(oldPh.offsetX)) ? { offsetX: Number(oldPh.offsetX) } : {}),
+          ...(Number.isFinite(Number(oldPh.offsetY)) ? { offsetY: Number(oldPh.offsetY) } : {}),
+          ...(oldPh.independent
+            ? {
+                independent: true,
+                styleOverride: oldPh.styleOverride ? JSON.parse(JSON.stringify(oldPh.styleOverride)) : {}
+              }
+            : {})
+        };
+      });
+
+      const wasRendered = prevSlide.renderState?.status === "rendered";
+      return {
+        ...prevSlide,
+        index: idx,
+        slideUuid: pUuid || prevSlide.slideUuid || "",
+        groupName: nextGroupName,
+        label: nextLabel,
+        text: cleanText,
+        textHash: newTextHash,
+        phrases: mergedPhrases,
+        totalDurationSec: Math.max(
+          Number(prevSlide.totalDurationSec || 0),
+          Number(rebuilt.totalDurationSec || 4.5)
+        ),
+        renderState: {
+          ...(prevSlide.renderState || {}),
+          status: wasRendered ? "stale" : prevSlide.renderState?.status || "draft"
+        }
+      };
+    }
+
+    addedCount++;
+    return generateSlideChoreography(
+      { ...pSlide, index: idx },
+      existingSong?.stylePackId || "worship-cinema-glow",
+      { bpm: existingSong?.bpm || 80 }
+    );
+  });
+
+  const removedCount = Math.max(0, prevSlides.length - usedPrevIndices.size);
+  return {
+    slides: syncedSlides,
+    unchangedCount,
+    updatedCount,
+    addedCount,
+    removedCount
+  };
+}

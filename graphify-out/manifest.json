@@ -348,33 +348,33 @@
     "semantic_hash": "33c22544754c8aba5ce5d2886f29a7bb"
   },
   "electron/main.cjs": {
-    "mtime": 1794544459.842951,
-    "seen": 1794544706.1137145,
-    "ast_hash": "08c36cf84f87b42f662f5e70368f0775",
+    "mtime": 1797408440.6555107,
+    "seen": 1797411434.5619946,
+    "ast_hash": "e503c01a60af8110fbcbd3e93a338874",
     "semantic_hash": ""
   },
   "electron/preload.cjs": {
-    "mtime": 1794539088.0976872,
-    "seen": 1794539864.8521395,
-    "ast_hash": "e98fd79d8d9699e8caaa3f40e87cec00",
+    "mtime": 1797332879.6067827,
+    "seen": 1797411434.562007,
+    "ast_hash": "be5137212f80aadb293b9514a6e05583",
     "semantic_hash": ""
   },
   "electron/propresenterThemeParser.cjs": {
-    "mtime": 1794544422.6300755,
-    "seen": 1794544706.1137214,
-    "ast_hash": "b5ae6d49ba69d1fedf6ddd83283904ff",
+    "mtime": 1795875095.4267972,
+    "seen": 1797411434.562009,
+    "ast_hash": "c63e7f7aa518a2744082f0ebced854ed",
     "semantic_hash": ""
   },
   "electron/windowsDisplays.cjs": {
-    "mtime": 1794477902.9725263,
-    "seen": 1794496810.6441693,
-    "ast_hash": "3e64f907c86ecc908e40278c756291f4",
-    "semantic_hash": "3e64f907c86ecc908e40278c756291f4"
+    "mtime": 1795924210.5451438,
+    "seen": 1797411434.5620153,
+    "ast_hash": "39033708348cd3a5029314ccd92ee5c3",
+    "semantic_hash": ""
   },
   "package.json": {
-    "mtime": 1794538668.3694904,
-    "seen": 1794539864.8521533,
-    "ast_hash": "1f587fb426b3915dff4ad667725b8e9d",
+    "mtime": 1797336771.1635199,
+    "seen": 1797411434.562017,
+    "ast_hash": "0b6dabe5f6ff241e13a89c489dab0036",
     "semantic_hash": ""
   },
   "skills-lock.json": {
@@ -384,9 +384,9 @@
     "semantic_hash": "ca4ba6119330f7a374924c896ec5df7d"
   },
   "src/App.jsx": {
-    "mtime": 1794539288.9475608,
-    "seen": 1794539864.8521593,
-    "ast_hash": "d77cd78aee804843367f3cf599b6f872",
+    "mtime": 1797264725.6960702,
+    "seen": 1797411434.5620258,
+    "ast_hash": "4afc52e9ecaecdc0349feb4d02497953",
     "semantic_hash": ""
   },
   "src/components/ErrorBoundary.jsx": {
@@ -396,58 +396,58 @@
     "semantic_hash": "9d9e89048d97ffb9521bfaf86d1d22b1"
   },
   "src/components/FavoriteSelect.jsx": {
-    "mtime": 1794475761.4662437,
-    "seen": 1794496810.6441748,
-    "ast_hash": "56032f53ec2286d1989de498ae3c8abb",
-    "semantic_hash": "56032f53ec2286d1989de498ae3c8abb"
+    "mtime": 1797334925.856732,
+    "seen": 1797411434.562032,
+    "ast_hash": "ded9a78cfede71df69f5b7e17b2442cc",
+    "semantic_hash": ""
   },
   "src/components/LiveLyricStage.jsx": {
-    "mtime": 1794500153.1882234,
-    "seen": 1794500163.5018265,
-    "ast_hash": "7cedacf71fbc4a0b6947f431675be0e7",
+    "mtime": 1795875398.4131634,
+    "seen": 1797411434.5620337,
+    "ast_hash": "a8fee71c0bd0a9fde64315421fa561a5",
     "semantic_hash": ""
   },
   "src/components/MediaLayer.jsx": {
-    "mtime": 1794497404.9528155,
-    "seen": 1794497471.0201833,
-    "ast_hash": "df2723edf3ef8dcc77ca418c165cbd0f",
+    "mtime": 1795397023.6992812,
+    "seen": 1797411434.5620356,
+    "ast_hash": "c9e8b90a00ac5633a3315ec1d7709d21",
     "semantic_hash": ""
   },
   "src/components/ProPresenterLiveApp.jsx": {
-    "mtime": 1794545566.9936714,
-    "seen": 1794546727.0443332,
-    "ast_hash": "b3b710204e76df801b639f0171bb1568",
+    "mtime": 1797332957.298345,
+    "seen": 1797411434.562042,
+    "ast_hash": "0a5678d2d3f1aa4dba56ba37ec807cfb",
     "semantic_hash": ""
   },
   "src/components/SettingsView.jsx": {
-    "mtime": 1794500250.3386955,
-    "seen": 1794500266.3391259,
-    "ast_hash": "e9f08080216b79f694ce6a5358b050bd",
+    "mtime": 1797311426.7493906,
+    "seen": 1797411434.5620487,
+    "ast_hash": "d5f6880fce86c6a624ddc75877509411",
     "semantic_hash": ""
   },
   "src/components/ThemedLyricStage.jsx": {
-    "mtime": 1794544935.2622468,
-    "seen": 1794544969.9440086,
-    "ast_hash": "fe5afd0ee07f6c6c107d0c0a7eda57ae",
+    "mtime": 1795931770.1745436,
+    "seen": 1797411434.5620506,
+    "ast_hash": "98c01b7a539d08a8711dffc43247466d",
     "semantic_hash": ""
   },
   "src/lib/animationPresets.js": {
-    "mtime": 1794479318.5810223,
-    "seen": 1794496810.6441815,
-    "ast_hash": "73aaaf72783b05b359673441e5731dbc",
-    "semantic_hash": "73aaaf72783b05b359673441e5731dbc"
+    "mtime": 1797265730.636896,
+    "seen": 1797411434.5620801,
+    "ast_hash": "a26da220ad613967fc72603e929dd0dc",
+    "semantic_hash": ""
   },
   "src/lib/propresenterConnector.js": {
-    "mtime": 1794544538.7595236,
-    "seen": 1794544706.113766,
-    "ast_hash": "cc3949904aeefa360773bccc5ea03887",
+    "mtime": 1795869645.6161087,
+    "seen": 1797411434.5621028,
+    "ast_hash": "0f69806c6cf429651faa51319139f5d6",
     "semantic_hash": ""
   },
   "src/lib/propresenterTransitions.js": {
-    "mtime": 1794476249.6613526,
-    "seen": 1794496810.6441839,
-    "ast_hash": "39f9d0cad9f084b31aa8fd191defd519",
-    "semantic_hash": "39f9d0cad9f084b31aa8fd191defd519"
+    "mtime": 1795397024.4454236,
+    "seen": 1797411434.5621052,
+    "ast_hash": "edae3a354ef3d814fe3d452b70165eb8",
+    "semantic_hash": ""
   },
   "src/lib/shortcutConfig.js": {
     "mtime": 1794476251.9069912,
@@ -456,10 +456,10 @@
     "semantic_hash": "d05963479d921e34adfceb78ef98a640"
   },
   "src/lib/textEffectEngine.js": {
-    "mtime": 1794474191.453718,
-    "seen": 1794496810.6441858,
-    "ast_hash": "a5a3f6cc53fb83ae301b3e80906499d8",
-    "semantic_hash": "a5a3f6cc53fb83ae301b3e80906499d8"
+    "mtime": 1795869956.6325881,
+    "seen": 1797411434.5621128,
+    "ast_hash": "2476258dcecf4688ec670bcce57d2449",
+    "semantic_hash": ""
   },
   "src/main.jsx": {
     "mtime": 1794406630.3775172,
@@ -504,9 +504,9 @@
     "semantic_hash": "dae0fa2c82d2fd53a5cf09c3362bd1fe"
   },
   "PANDUAN_PROPRESENTER.md": {
-    "mtime": 1794541536.286901,
-    "seen": 1794541598.475547,
-    "ast_hash": "a121d6b9a04bcbfb0bf812b32fb43798",
+    "mtime": 1794690715.7409556,
+    "seen": 1797411434.5621347,
+    "ast_hash": "9b48a22f9b57db70a8806fa17dd5ba3b",
     "semantic_hash": ""
   },
   "index.html": {
@@ -528,27 +528,27 @@
     "semantic_hash": "f9f21abc3c930e0bccee2d90ca98e0be"
   },
   "electron/remoteServer.cjs": {
-    "mtime": 1794539013.2988274,
-    "seen": 1794539864.8521466,
-    "ast_hash": "89b64fd8e6540d6b5ec728f28caa5a05",
+    "mtime": 1794689622.6919398,
+    "seen": 1797411434.5620115,
+    "ast_hash": "009cb6719f7deb53e04dc531d216e48f",
     "semantic_hash": ""
   },
   "src/components/MobileRemoteView.jsx": {
-    "mtime": 1794545397.131076,
-    "seen": 1794545415.4128442,
-    "ast_hash": "b0bbf7dd2513affbce29f8318907c759",
+    "mtime": 1794842497.6855369,
+    "seen": 1797411434.562037,
+    "ast_hash": "f01b75c83369872c0ec42c708fa078a8",
     "semantic_hash": ""
   },
   "src/components/RemoteQrModal.jsx": {
-    "mtime": 1794540627.6390486,
-    "seen": 1794540727.2787404,
-    "ast_hash": "4b674b535bf3244b39d1624fad6ba15b",
+    "mtime": 1794790771.3267279,
+    "seen": 1797411434.5620468,
+    "ast_hash": "b7b279746acd5899955192ccca680f90",
     "semantic_hash": ""
   },
   "PANDUAN_PENGGUNAAN.txt": {
-    "mtime": 1794544738.926831,
-    "seen": 1794544969.9440274,
-    "ast_hash": "96405b08f0736ad0b8144acc0e7ce7f2",
+    "mtime": 1794690731.1397722,
+    "seen": 1797411434.562133,
+    "ast_hash": "8c061e06b6cab2d02627372e55856590",
     "semantic_hash": ""
   },
   "README.md": {
@@ -558,15 +558,291 @@
     "semantic_hash": ""
   },
   "src/components/UserGuideModal.jsx": {
-    "mtime": 1794542266.6621335,
-    "seen": 1794542300.666521,
-    "ast_hash": "9530e793409ac1e6213abf4a2e773f2a",
+    "mtime": 1797336696.792281,
+    "seen": 1797411434.5620537,
+    "ast_hash": "56d74291bd37264ce2a0f66341046350",
     "semantic_hash": ""
   },
   "electron/videoCache.cjs": {
-    "mtime": 1794544250.6670187,
-    "seen": 1794544706.1137273,
-    "ast_hash": "0b0d35ca0e89cb86419c831461fa3de9",
+    "mtime": 1795861216.2373083,
+    "seen": 1797411434.5620134,
+    "ast_hash": "aa52f908e381efb552fbddbd26f466c3",
+    "semantic_hash": ""
+  },
+  "electron/__tests__/propresenterThemeParser.test.js": {
+    "mtime": 1795875456.2461066,
+    "seen": 1797411434.5619907,
+    "ast_hash": "0d729bc7490858bdf4388d973052d444",
+    "semantic_hash": ""
+  },
+  "electron/motion/fontManager.cjs": {
+    "mtime": 1797264308.5281577,
+    "seen": 1797411434.5619965,
+    "ast_hash": "d3ee0251e2f83702b7d9f27418c53f83",
+    "semantic_hash": ""
+  },
+  "electron/motion/motionIpc.cjs": {
+    "mtime": 1797408411.1961164,
+    "seen": 1797411434.5619984,
+    "ast_hash": "ac62c416907df371c171da1aada0ce18",
+    "semantic_hash": ""
+  },
+  "electron/motion/motionProjectStore.cjs": {
+    "mtime": 1797332849.7308338,
+    "seen": 1797411434.5620003,
+    "ast_hash": "69f035bc3dbd0517f1acd4de2eb905a4",
+    "semantic_hash": ""
+  },
+  "electron/motion/motionRenderer.cjs": {
+    "mtime": 1797311189.307099,
+    "seen": 1797411434.5620022,
+    "ast_hash": "94596d1eea34ad3f60baa19f71320d2d",
+    "semantic_hash": ""
+  },
+  "electron/motion/whisperService.cjs": {
+    "mtime": 1797326593.9568744,
+    "seen": 1797411434.5620036,
+    "ast_hash": "e90e33052713bd45c114b4497177f2de",
+    "semantic_hash": ""
+  },
+  "electron/networkDiscovery.cjs": {
+    "mtime": 1794680943.590721,
+    "seen": 1797411434.562005,
+    "ast_hash": "bf0d1ef74b54179ec8c68cb02b775894",
+    "semantic_hash": ""
+  },
+  "presets/20-essential-text-animations-enchanted-media.json": {
+    "mtime": 1795147965.8777924,
+    "seen": 1797411434.5620184,
+    "ast_hash": "ae29ece5bbc29af4469dc9d61f6ae55a",
+    "semantic_hash": ""
+  },
+  "presets/vano-presets-adapted.json": {
+    "mtime": 1797072231.3999903,
+    "seen": 1797411434.56202,
+    "ast_hash": "b4c9f7e9c01951c59b2a692419e34369",
+    "semantic_hash": ""
+  },
+  "public/motion-fonts/manifest.json": {
+    "mtime": 1797264301.2993574,
+    "seen": 1797411434.5620217,
+    "ast_hash": "f7271a7a2174101a120d0d3e8f7c190e",
+    "semantic_hash": ""
+  },
+  "src/components/CountdownOverlay.jsx": {
+    "mtime": 1794842461.7909498,
+    "seen": 1797411434.5620272,
+    "ast_hash": "1a52c8d44533e6558ee40e7323406ebb",
+    "semantic_hash": ""
+  },
+  "src/components/PresetDropzoneOverlay.jsx": {
+    "mtime": 1797332880.3057792,
+    "seen": 1797411434.562039,
+    "ast_hash": "f263c7ef7606ab35cf19aee2f315181a",
+    "semantic_hash": ""
+  },
+  "src/components/PresetHoverPreview.jsx": {
+    "mtime": 1795870150.5768836,
+    "seen": 1797411434.5620403,
+    "ast_hash": "93d542fb52ac86bb2d4a1bce44e5f1b1",
+    "semantic_hash": ""
+  },
+  "src/components/ProfileActionModal.jsx": {
+    "mtime": 1795335833.765099,
+    "seen": 1797411434.5620437,
+    "ast_hash": "8ac72bf734fc88809d1db225cee2ef67",
+    "semantic_hash": ""
+  },
+  "src/components/ProjectorOutputView.jsx": {
+    "mtime": 1797332957.4602125,
+    "seen": 1797411434.562045,
+    "ast_hash": "1775f06ea3eb3f25331a7c7d6d4a1ac7",
+    "semantic_hash": ""
+  },
+  "src/components/UpdateModal.jsx": {
+    "mtime": 1795394492.5100753,
+    "seen": 1797411434.562052,
+    "ast_hash": "523da245b59f0bbfd8c4f48439010c14",
+    "semantic_hash": ""
+  },
+  "src/components/motion/MotionHoverPreview.jsx": {
+    "mtime": 1797334857.0978572,
+    "seen": 1797411434.5620553,
+    "ast_hash": "46d6d6d8fe75335175360d6c4fe239d7",
+    "semantic_hash": ""
+  },
+  "src/components/motion/MotionLyricOverlay.jsx": {
+    "mtime": 1797332850.0892444,
+    "seen": 1797411434.5620577,
+    "ast_hash": "ee9b11d26fe4fd2eb742e5f4ebbc5e36",
+    "semantic_hash": ""
+  },
+  "src/components/motion/MotionStudioView.jsx": {
+    "mtime": 1797411216.3046758,
+    "seen": 1797411434.5620594,
+    "ast_hash": "78fc6f09094b38f8db25a6bbed32d158",
+    "semantic_hash": ""
+  },
+  "src/components/ui/Slider.jsx": {
+    "mtime": 1794790771.3277252,
+    "seen": 1797411434.5620608,
+    "ast_hash": "970be5b6986d4904389acc81d4053328",
+    "semantic_hash": ""
+  },
+  "src/hooks/useCountdownControl.js": {
+    "mtime": 1795333369.3771906,
+    "seen": 1797411434.5620623,
+    "ast_hash": "5e14649d24d7e9a3d34efe420dbd3447",
+    "semantic_hash": ""
+  },
+  "src/lib/__tests__/animationPerformance.test.js": {
+    "mtime": 1797265730.081503,
+    "seen": 1797411434.562064,
+    "ast_hash": "006db60666601ce33a08485cf3d0ea97",
+    "semantic_hash": ""
+  },
+  "src/lib/__tests__/appConfig.test.js": {
+    "mtime": 1795333483.3290758,
+    "seen": 1797411434.5620654,
+    "ast_hash": "1f0821d3bbe77685ac56e6b74ba29286",
+    "semantic_hash": ""
+  },
+  "src/lib/__tests__/bibleThemeLayout.test.js": {
+    "mtime": 1795931770.2454152,
+    "seen": 1797411434.562067,
+    "ast_hash": "93ab4e2b85e47c9629374dd1ae1abe41",
+    "semantic_hash": ""
+  },
+  "src/lib/__tests__/countdownFormat.test.js": {
+    "mtime": 1795333487.0392306,
+    "seen": 1797411434.5620685,
+    "ast_hash": "285cbeee983bf668b8d2443defe9e06f",
+    "semantic_hash": ""
+  },
+  "src/lib/__tests__/mediaLayerLatch.test.js": {
+    "mtime": 1795874970.2580194,
+    "seen": 1797411434.5620704,
+    "ast_hash": "d4068ba50921dae02770f1792e3b9e5e",
+    "semantic_hash": ""
+  },
+  "src/lib/__tests__/motionStudio.test.js": {
+    "mtime": 1797410505.0709734,
+    "seen": 1797411434.5620718,
+    "ast_hash": "2e7b42802b9020269094f5d7b07dba61",
+    "semantic_hash": ""
+  },
+  "src/lib/__tests__/profileManager.test.js": {
+    "mtime": 1795336400.093648,
+    "seen": 1797411434.562074,
+    "ast_hash": "314ef19bf905d903cae78f85e47d0f9a",
+    "semantic_hash": ""
+  },
+  "src/lib/__tests__/shortcutConfig.test.js": {
+    "mtime": 1795333514.325591,
+    "seen": 1797411434.5620754,
+    "ast_hash": "7322f10905a6418081867c6628cfdcc2",
+    "semantic_hash": ""
+  },
+  "src/lib/__tests__/smartScriptureDetector.test.js": {
+    "mtime": 1795338034.3248336,
+    "seen": 1797411434.562077,
+    "ast_hash": "a1bd88b73de5f71eaf31f7bbb29d54bb",
+    "semantic_hash": ""
+  },
+  "src/lib/__tests__/updateManager.test.js": {
+    "mtime": 1795351043.2265363,
+    "seen": 1797411434.5620782,
+    "ast_hash": "a39d7676aa005a6132e7d8df41c137de",
+    "semantic_hash": ""
+  },
+  "src/lib/appConfig.js": {
+    "mtime": 1795396717.4837627,
+    "seen": 1797411434.5620816,
+    "ast_hash": "0da139ef617cda2e8f8e1ddc4c964e9d",
+    "semantic_hash": ""
+  },
+  "src/lib/customPresetManager.js": {
+    "mtime": 1797265177.7463572,
+    "seen": 1797411434.5620832,
+    "ast_hash": "ef3215b0e3712594870dbaaf2dcf80f5",
+    "semantic_hash": ""
+  },
+  "src/lib/mediaLayerLatch.js": {
+    "mtime": 1795874967.1522243,
+    "seen": 1797411434.5620852,
+    "ast_hash": "a7a7866738237bb0ac8dd9ff1b1d381c",
+    "semantic_hash": ""
+  },
+  "src/lib/motion/autoChoreographer.js": {
+    "mtime": 1797410432.2757287,
+    "seen": 1797411434.5620866,
+    "ast_hash": "09c268356d73d798e3465ddca88cb4b6",
+    "semantic_hash": ""
+  },
+  "src/lib/motion/fontLoader.js": {
+    "mtime": 1797311294.633957,
+    "seen": 1797411434.562088,
+    "ast_hash": "abdb16733f28b6ee4bd447d6504f73c1",
+    "semantic_hash": ""
+  },
+  "src/lib/motion/legacyPresetAdapter.js": {
+    "mtime": 1797311427.0538566,
+    "seen": 1797411434.5620894,
+    "ast_hash": "53ca2fe9a3a10356c57550cdaf0fc67d",
+    "semantic_hash": ""
+  },
+  "src/lib/motion/motionCanvasEngine.js": {
+    "mtime": 1797409415.9511096,
+    "seen": 1797411434.562091,
+    "ast_hash": "07a5c93df10984a23e15b0ca27f0436a",
+    "semantic_hash": ""
+  },
+  "src/lib/motion/motionRenderClient.js": {
+    "mtime": 1797305954.9532912,
+    "seen": 1797411434.5620923,
+    "ast_hash": "6d16c776417444e8da1c31ca23bc3a58",
+    "semantic_hash": ""
+  },
+  "src/lib/motion/motionSchema.js": {
+    "mtime": 1797408157.23226,
+    "seen": 1797411434.5620937,
+    "ast_hash": "35678af8e06e6012e504654611f48d91",
+    "semantic_hash": ""
+  },
+  "src/lib/motion/stylePacks.js": {
+    "mtime": 1797267799.8692925,
+    "seen": 1797411434.5620952,
+    "ast_hash": "952b8ec26db6f0118d07fb32d23c03fb",
+    "semantic_hash": ""
+  },
+  "src/lib/motion/whisperAligner.js": {
+    "mtime": 1797327357.1060913,
+    "seen": 1797411434.5620966,
+    "ast_hash": "12ff7d9885405da54bf2db1a2c202be6",
+    "semantic_hash": ""
+  },
+  "src/lib/profileManager.js": {
+    "mtime": 1795336658.326478,
+    "seen": 1797411434.5620983,
+    "ast_hash": "bfa3da592a50f39b37ffb1fc80db5e56",
+    "semantic_hash": ""
+  },
+  "src/lib/smartScriptureDetector.js": {
+    "mtime": 1795338034.3963144,
+    "seen": 1797411434.5621107,
+    "ast_hash": "1ad07a3d0148c6f8a621c753179072bd",
+    "semantic_hash": ""
+  },
+  "src/lib/updateManager.js": {
+    "mtime": 1795350949.7173896,
+    "seen": 1797411434.5621147,
+    "ast_hash": "b1f45c8ca68d8c9e6265c43c2411494c",
+    "semantic_hash": ""
+  },
+  "presets/Analysis.md": {
+    "mtime": 1797072927.0476449,
+    "seen": 1797411434.5621407,
+    "ast_hash": "8532253e163211d18335f534a97aff84",
     "semantic_hash": ""
   }
 }

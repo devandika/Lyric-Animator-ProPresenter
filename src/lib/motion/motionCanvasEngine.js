@@ -754,6 +754,7 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
       spaceWidth: spaceWidth * fitScale,
       totalLineWidth: totalLineWidth * fitScale,
       fitScale,
+      maxWordSize,
       lineHeightPx,
       trackingBase
     };
@@ -834,21 +835,70 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
       lineStartX = -line.totalLineWidth / 2 + stepOffset + line.lineOffsetX * scaleGlobal;
     }
 
-    // Record hit-box in normalized 1920x1080 space for direct per-line canvas dragging
-    if (Array.isArray(options.hitBoxes)) {
+    // Record tight hit-box in normalized 1920x1080 space for direct per-line canvas dragging & transform handles
+    if (Array.isArray(options.hitBoxes) || options.boundsOut) {
       const boxCenterX1920 = (centerX + lineStartX + line.totalLineWidth / 2) / scaleGlobal;
       const boxCenterY1920 = (centerY + lineY) / scaleGlobal;
-      const boxW1920 = Math.max(180, line.totalLineWidth / scaleGlobal);
-      const boxH1920 = Math.max(60, line.lineHeightPx / scaleGlobal);
-      options.hitBoxes.push({
-        phraseIdx: line.phraseIdx,
-        x: boxCenterX1920 - boxW1920 / 2,
-        y: boxCenterY1920 - boxH1920 / 2,
-        width: boxW1920,
-        height: boxH1920,
-        centerX: boxCenterX1920,
-        centerY: boxCenterY1920
-      });
+      const visualLineH = ((line.maxWordSize || line.lineHeightPx) * Number(typo.scaleY || 1)) / scaleGlobal;
+      const boxW1920 = Math.max(48, line.totalLineWidth / scaleGlobal + 22);
+      const boxH1920 = Math.max(32, visualLineH + 14);
+      const bx = boxCenterX1920 - boxW1920 / 2;
+      const by = boxCenterY1920 - boxH1920 / 2;
+      const visibleAtTime = timeSec >= Number(line.phraseStart || 0) - 0.001;
+      if (Array.isArray(options.hitBoxes)) {
+        options.hitBoxes.push({
+          phraseIdx: line.phraseIdx,
+          x: bx,
+          y: by,
+          width: boxW1920,
+          height: boxH1920,
+          centerX: boxCenterX1920,
+          centerY: boxCenterY1920,
+          visibleAtTime
+        });
+      }
+      if (options.boundsOut) {
+        if (!options.boundsOut.phrases) options.boundsOut.phrases = {};
+        const prev = options.boundsOut.phrases[line.phraseIdx];
+        const minX = prev ? Math.min(prev.x1920, bx) : bx;
+        const minY = prev ? Math.min(prev.y1920, by) : by;
+        const maxX = prev ? Math.max(prev.x1920 + prev.w1920, bx + boxW1920) : bx + boxW1920;
+        const maxY = prev ? Math.max(prev.y1920 + prev.h1920, by + boxH1920) : by + boxH1920;
+        const w1920 = maxX - minX;
+        const h1920 = maxY - minY;
+        options.boundsOut.phrases[line.phraseIdx] = {
+          phraseIdx: line.phraseIdx,
+          visibleAtTime: prev ? prev.visibleAtTime || visibleAtTime : visibleAtTime,
+          x1920: minX,
+          y1920: minY,
+          w1920,
+          h1920,
+          x: minX / 1920,
+          y: minY / 1080,
+          width: w1920 / 1920,
+          height: h1920 / 1080
+        };
+
+        if (visibleAtTime) {
+          const u = options.boundsOut.union;
+          const uMinX = u ? Math.min(u.x1920, minX) : minX;
+          const uMinY = u ? Math.min(u.y1920, minY) : minY;
+          const uMaxX = u ? Math.max(u.x1920 + u.w1920, maxX) : maxX;
+          const uMaxY = u ? Math.max(u.y1920 + u.h1920, maxY) : maxY;
+          const uw = uMaxX - uMinX;
+          const uh = uMaxY - uMinY;
+          options.boundsOut.union = {
+            x1920: uMinX,
+            y1920: uMinY,
+            w1920: uw,
+            h1920: uh,
+            x: uMinX / 1920,
+            y: uMinY / 1080,
+            width: uw / 1920,
+            height: uh / 1080
+          };
+        }
+      }
     }
 
     let wordCursorX = lineStartX;

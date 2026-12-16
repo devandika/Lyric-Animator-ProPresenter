@@ -381,6 +381,26 @@ function attachAlwaysOnTopGuards(win) {
   });
 }
 
+const DEV_SERVER_URL = String(process.env.VITE_DEV_SERVER_URL || "")
+  .trim()
+  .replace(/\/+$/, "");
+
+function loadRendererUrl(win, query = {}) {
+  if (DEV_SERVER_URL) {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query || {})) {
+      if (k) params.set(k, String(v ?? ""));
+    }
+    const qs = params.toString();
+    return win.loadURL(qs ? `${DEV_SERVER_URL}/?${qs}` : `${DEV_SERVER_URL}/`);
+  }
+  const hasQuery = query && Object.keys(query).length > 0;
+  return win.loadFile(
+    path.join(__dirname, "../dist/index.html"),
+    hasQuery ? { query } : undefined
+  );
+}
+
 function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -402,7 +422,7 @@ function createMainWindow() {
 
   attachAlwaysOnTopGuards(mainWindow);
 
-  mainWindow.loadFile(path.join(__dirname, "../dist/index.html"));
+  loadRendererUrl(mainWindow);
 
   // Automatically check for updates once on initial startup (production/packaged builds only)
   mainWindow.webContents.once("did-finish-load", () => {
@@ -527,9 +547,7 @@ function openProjectorOnDisplay(displayIndex = 1) {
   }
   enforceAlwaysOnTop(projectorWindow);
 
-  projectorWindow.loadFile(path.join(__dirname, "../dist/index.html"), {
-    query: { mode: "projector" }
-  });
+  loadRendererUrl(projectorWindow, { mode: "projector" });
 
   projectorWindow.on("closed", () => {
     projectorWindow = null;
@@ -596,9 +614,7 @@ function openLivePopoutWindow(bounds = {}) {
 
   livePopoutWindow.webContents.setBackgroundThrottling(false);
 
-  livePopoutWindow.loadFile(path.join(__dirname, "../dist/index.html"), {
-    query: { mode: "live-popout" }
-  });
+  loadRendererUrl(livePopoutWindow, { mode: "live-popout" });
 
   livePopoutWindow.on("closed", () => {
     livePopoutWindow = null;
@@ -975,7 +991,7 @@ app.whenReady().then(() => {
         const [k, v] = pair.split("=");
         if (k) query[k] = v || "";
       }
-      win.loadFile(path.join(__dirname, "../dist/index.html"), { query });
+      loadRendererUrl(win, query);
     }
   });
 

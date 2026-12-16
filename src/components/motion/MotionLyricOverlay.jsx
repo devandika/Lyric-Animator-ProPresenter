@@ -1,6 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { normalizeLyricMatchKey } from "../../lib/motion/motionSchema";
 import { renderMotionFrame } from "../../lib/motion/motionCanvasEngine";
+
+const FADE_IN_MS = 240;
+const FADE_OUT_MS = 400;
+
+function getMotionClipIdentity(clip) {
+  if (!clip || (!clip.webmUrl && !clip.slideSpec)) return "";
+  return `${clip.songId || ""}|${clip.slideId || ""}|${clip.webmUrl || clip.slideSpec?.textHash || ""}`;
+}
 
 /**
  * O(1) lookup for Motion Studio clips (pre-rendered WebM Alpha OR live Canvas spec).
@@ -36,10 +44,13 @@ export function resolveMotionClipFromIndex(
 
 /**
  * Real-time 60fps Canvas 2D player for unrendered Motion Studio slides.
- * Stops the RAF loop automatically once a static-idle slide finishes its entrance.
+ * Stops the RAF loop automatically once a static-idle slide finishes its entrance,
+ * or freezes cleanly on its current frame while crossfading out.
  */
-function LiveMotionCanvasPlayer({ slideSpec, slideKey }) {
+function LiveMotionCanvasPlayer({ slideSpec, slideKey, frozen = false }) {
   const canvasRef = useRef(null);
+  const frozenRef = useRef(frozen);
+  frozenRef.current = frozen;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -54,7 +65,7 @@ function LiveMotionCanvasPlayer({ slideSpec, slideKey }) {
     const hasIdleMotion = slideSpec.idle?.type && slideSpec.idle.type !== "none";
 
     const draw = (nowTs) => {
-      if (cancelled) return;
+      if (cancelled || frozenRef.current) return;
       const elapsedSec = Math.max(0, (nowTs - startTs) / 1000);
       try {
         renderMotionFrame(ctx, slideSpec, elapsedSec, 1920, 1080);
@@ -72,7 +83,7 @@ function LiveMotionCanvasPlayer({ slideSpec, slideKey }) {
     // Re-draw once fonts finish loading (if any custom/bundled font just resolved)
     if (typeof document !== "undefined" && document.fonts?.ready) {
       document.fonts.ready.then(() => {
-        if (!cancelled) {
+        if (!cancelled && !frozenRef.current) {
           const elapsedSec = Math.max(0, (performance.now() - startTs) / 1000);
           try {
             renderMotionFrame(ctx, slideSpec, elapsedSec, 1920, 1080);
@@ -103,34 +114,136 @@ function LiveMotionCanvasPlayer({ slideSpec, slideKey }) {
 }
 
 /**
- * Hybrid Motion Studio overlay player for Live Program & Projector:
- * - Uses pre-rendered WebM VP9 Alpha when cached (0% GPU/CPU overhead, 0ms trigger latency).
- * - Automatically falls back to real-time 60fps Canvas 2D when unrendered (instant playback!).
+ * Single Motion layer (either WebM Alpha <video> or Live Canvas).
+ * Preserves its DOM node across entering -> active -> exiting so crossfades never flicker or reset.
  */
-export function MotionLyricOverlay({ activeClip, nextClip, onPlaybackError = null }) {
+function MotionClipLayer({ clip, isExiting, onPlaybackError }) {
   const videoRef = useRef(null);
-  const useVideo = Boolean(activeClip?.webmUrl);
-  const useLiveCanvas = !useVideo && Boolean(activeClip?.slideSpec);
+  const useVideo = Boolean(clip?.webmUrl);
+  const useLiveCanvas = !useVideo && Boolean(clip?.slideSpec);
 
   useEffect(() => {
     const el = videoRef.current;
-    if (!el || !useVideo || !activeClip?.webmUrl) return;
+    if (!el || !useVideo || !clip?.webmUrl) return;
     try {
       el.currentTime = 0;
       const playPromise = el.play();
       if (playPromise && typeof playPromise.catch === "function") {
         playPromise.catch((err) => {
           if (err && err.name !== "AbortError") {
-            onPlaybackError?.(activeClip.webmUrl);
+            onPlaybackError?.(clip.webmUrl);
           }
         });
       }
     } catch (_) {
-      onPlaybackError?.(activeClip.webmUrl);
+      onPlaybackError?.(clip.webmUrl);
     }
-  }, [useVideo, activeClip?.webmUrl, activeClip?.slideId, onPlaybackError]);
+  }, [useVideo, clip?.webmUrl, clip?.slideId, onPlaybackError]);
 
-  if (!useVideo && !useLiveCanvas && !nextClip?.webmUrl) {
+  if (useVideo) {
+    return (
+      <video
+        ref={videoRef}
+        src={clip.webmUrl}
+        autoPlay
+        muted
+        playsInline
+        preload="auto"
+        onError={() => onPlaybackError?.(clip.webmUrl)}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          display: "block"
+        }}
+      />
+    );
+  }
+
+  if (useLiveCanvas) {
+    return (
+      <LiveMotionCanvasPlayer
+        slideSpec={clip.slideSpec}
+        slideKey={`${clip.songId || ""}-${clip.slideId || ""}-${clip.slideSpec?.textHash || ""}`}
+        frozen={isExiting}
+      />
+    );
+  }
+
+  return null;
+}
+
+/**
+ * Hybrid Motion Studio overlay player for Live Program & Projector:
+ * - Smooth GPU-composited crossfade between slides (and smooth fade-out on clear).
+ * - Uses pre-rendered WebM VP9 Alpha when cached, or real-time 60fps Canvas 2D fallback.
+ */
+export function MotionLyricOverlay({ activeClip, nextClip, onPlaybackError = null }) {
+  const [layers, setLayers] = useState([]);
+  const seqRef = useRef(0);
+  const lastIdentityRef = useRef("");
+  const cleanupTimersRef = useRef(new Map());
+
+  const currentIdentity = getMotionClipIdentity(activeClip);
+
+  useEffect(() => {
+    if (currentIdentity === lastIdentityRef.current) return;
+    lastIdentityRef.current = currentIdentity;
+
+    const newUid = currentIdentity ? ++seqRef.current : null;
+
+    setLayers((prev) => {
+      // Mark all currently active/entering layers as exiting so they smoothly fade out
+      const updated = prev.map((layer) => {
+        if (layer.phase === "exiting") return layer;
+        if (!cleanupTimersRef.current.has(layer.uid)) {
+          const timer = setTimeout(() => {
+            cleanupTimersRef.current.delete(layer.uid);
+            setLayers((curr) => curr.filter((l) => l.uid !== layer.uid));
+          }, FADE_OUT_MS + 40);
+          cleanupTimersRef.current.set(layer.uid, timer);
+        }
+        return { ...layer, phase: "exiting" };
+      });
+
+      if (newUid && activeClip) {
+        updated.push({
+          uid: newUid,
+          identity: currentIdentity,
+          clip: activeClip,
+          phase: "entering"
+        });
+      }
+      return updated;
+    });
+
+    if (newUid) {
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          setLayers((curr) =>
+            curr.map((l) => (l.uid === newUid && l.phase === "entering" ? { ...l, phase: "active" } : l))
+          );
+        });
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        if (raf2) cancelAnimationFrame(raf2);
+      };
+    }
+    return undefined;
+  }, [currentIdentity, activeClip]);
+
+  useEffect(() => {
+    return () => {
+      for (const timer of cleanupTimersRef.current.values()) {
+        clearTimeout(timer);
+      }
+      cleanupTimersRef.current.clear();
+    };
+  }, []);
+
+  if (layers.length === 0 && !nextClip?.webmUrl) {
     return null;
   }
 
@@ -145,31 +258,33 @@ export function MotionLyricOverlay({ activeClip, nextClip, onPlaybackError = nul
         overflow: "hidden"
       }}
     >
-      {useVideo && (
-        <video
-          key={`${activeClip.slideId}-${activeClip.webmUrl}`}
-          ref={videoRef}
-          src={activeClip.webmUrl}
-          autoPlay
-          muted
-          playsInline
-          preload="auto"
-          onError={() => onPlaybackError?.(activeClip.webmUrl)}
-          style={{
-            width: "100%",
-            height: "100%",
-            objectFit: "contain",
-            display: "block"
-          }}
-        />
-      )}
-
-      {useLiveCanvas && (
-        <LiveMotionCanvasPlayer
-          slideSpec={activeClip.slideSpec}
-          slideKey={`${activeClip.songId || ""}-${activeClip.slideId || ""}-${activeClip.slideSpec?.textHash || ""}`}
-        />
-      )}
+      {layers.map((layer) => {
+        const isExiting = layer.phase === "exiting";
+        const isActive = layer.phase === "active";
+        return (
+          <div
+            key={layer.uid}
+            style={{
+              position: "absolute",
+              inset: 0,
+              zIndex: isExiting ? 1 : 2,
+              opacity: isActive ? 1 : 0,
+              transition: isExiting
+                ? `opacity ${FADE_OUT_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`
+                : `opacity ${FADE_IN_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+              willChange: "opacity",
+              transform: "translateZ(0)",
+              pointerEvents: "none"
+            }}
+          >
+            <MotionClipLayer
+              clip={layer.clip}
+              isExiting={isExiting}
+              onPlaybackError={onPlaybackError}
+            />
+          </div>
+        );
+      })}
 
       {/* Hidden warm-preload slot for next slide (0ms latency on operator click) */}
       {nextClip?.webmUrl && nextClip.webmUrl !== activeClip?.webmUrl && (

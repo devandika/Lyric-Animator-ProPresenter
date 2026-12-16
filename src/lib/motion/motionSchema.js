@@ -238,3 +238,194 @@ export function createDefaultSlideSpec({
     }
   };
 }
+
+/**
+ * Normalize a ProPresenter section/group name to its base section type
+ * so "Verse 1", "Verse 2", "Bait 1", "Bait 2" all map to "verse".
+ */
+export function getBaseSectionGroupKey(groupName = "") {
+  const lower = String(groupName || "").trim().toLowerCase();
+  if (!lower) return "section";
+  if (/pre[\s-]*chorus|pre[\s-]*reff/.test(lower)) return "pre-chorus";
+  if (/chorus|reff|refrain/.test(lower)) return "chorus";
+  if (/verse|bait/.test(lower)) return "verse";
+  if (/bridge|jembatan/.test(lower)) return "bridge";
+  if (/tag/.test(lower)) return "tag";
+  if (/intro/.test(lower)) return "intro";
+  if (/outro|ending/.test(lower)) return "outro";
+  if (/interlude/.test(lower)) return "interlude";
+  return lower.replace(/\s*\d+\s*$/, "").trim() || lower;
+}
+
+/**
+ * Finds all slides at the same relative position inside other sections of the same type.
+ * Example: Slide #1 of "Verse 1" -> returns Slide #1 of "Verse 2", Slide #1 of "Verse 3", etc.
+ */
+export function findMatchingVersePositionSlides(slides = [], sourceIdx = 0) {
+  if (!Array.isArray(slides) || slides.length === 0 || sourceIdx < 0 || sourceIdx >= slides.length) {
+    return {
+      sourceGroupName: "",
+      posInGroup: 1,
+      baseType: "",
+      targetIndices: [],
+      targetGroupNames: []
+    };
+  }
+
+  const runs = [];
+  for (let i = 0; i < slides.length; i++) {
+    const rawName = String(slides[i]?.groupName || "Verse").trim() || "Verse";
+    const normName = rawName.toLowerCase();
+    const prev = runs[runs.length - 1];
+    if (prev && prev.normName === normName) {
+      prev.indices.push(i);
+    } else {
+      runs.push({
+        groupName: rawName,
+        normName,
+        baseType: getBaseSectionGroupKey(rawName),
+        indices: [i]
+      });
+    }
+  }
+
+  const sourceRunIdx = runs.findIndex((r) => r.indices.includes(sourceIdx));
+  if (sourceRunIdx < 0) {
+    return {
+      sourceGroupName: "",
+      posInGroup: 1,
+      baseType: "",
+      targetIndices: [],
+      targetGroupNames: []
+    };
+  }
+
+  const sourceRun = runs[sourceRunIdx];
+  const posInRun = sourceRun.indices.indexOf(sourceIdx);
+  const targetIndices = [];
+  const targetGroupNames = [];
+
+  for (let rIdx = 0; rIdx < runs.length; rIdx++) {
+    if (rIdx === sourceRunIdx) continue;
+    const run = runs[rIdx];
+    if (run.baseType !== sourceRun.baseType) continue;
+    if (posInRun < run.indices.length) {
+      targetIndices.push(run.indices[posInRun]);
+      targetGroupNames.push(run.groupName);
+    }
+  }
+
+  return {
+    sourceGroupName: sourceRun.groupName,
+    posInGroup: posInRun + 1,
+    baseType: sourceRun.baseType,
+    targetIndices,
+    targetGroupNames
+  };
+}
+
+function cloneStyleOverride(ov) {
+  if (!ov || typeof ov !== "object") return {};
+  return {
+    ...(ov.typography ? { typography: { ...ov.typography } } : {}),
+    ...(ov.animation ? { animation: { ...ov.animation } } : {}),
+    ...(ov.effects ? { effects: { ...ov.effects } } : {}),
+    ...(ov.transform ? { transform: { ...ov.transform } } : {})
+  };
+}
+
+function remapWordsTiming(words, startTime, duration) {
+  if (!Array.isArray(words) || words.length === 0) return [];
+  const safeStart = Math.max(0, Number(startTime) || 0);
+  const safeDur = Math.max(0.2, Number(duration) || 1.2);
+  const step = safeDur / Math.max(1, words.length);
+  return words.map((w, idx) => ({
+    ...w,
+    startTime: Number((safeStart + idx * step * 0.72).toFixed(3)),
+    endTime: Number((safeStart + Math.min(safeDur, (idx + 1) * step)).toFixed(3))
+  }));
+}
+
+/**
+ * Copies style settings (and optionally timeline durations, phrase startTimes,
+ * and per-line "Sendiri" overrides) from sourceSlide to targetSlide while
+ * preserving targetSlide's lyrics, hero words, identifiers, and audioStartSec.
+ */
+export function applySlideSettingsToTarget(sourceSlide, targetSlide, { includeTimeline = true } = {}) {
+  if (!sourceSlide || !targetSlide) return targetSlide;
+
+  const srcPhrases = Array.isArray(sourceSlide.phrases) ? sourceSlide.phrases : [];
+  const tgtPhrases = Array.isArray(targetSlide.phrases) ? targetSlide.phrases : [];
+  const fallbackDur = Number(
+    srcPhrases[srcPhrases.length - 1]?.duration ?? 1.2
+  );
+
+  let cursorTime = 0;
+  const nextPhrases = tgtPhrases.map((ph, idx) => {
+    const srcPh = srcPhrases[idx] || null;
+    const hasSrcOverride = Boolean(srcPh?.independent);
+    const nextOverride = hasSrcOverride ? cloneStyleOverride(srcPh.styleOverride) : {};
+
+    if (!includeTimeline) {
+      return {
+        ...ph,
+        independent: hasSrcOverride,
+        styleOverride: nextOverride
+      };
+    }
+
+    let nextStart;
+    let nextDur;
+    if (srcPh) {
+      nextStart = Math.max(0, Number(srcPh.startTime ?? 0));
+      nextDur = Math.max(0.2, Number(srcPh.duration ?? fallbackDur));
+    } else {
+      nextStart = Number(cursorTime.toFixed(2));
+      nextDur = Math.max(0.2, fallbackDur);
+    }
+    cursorTime = Math.max(cursorTime, nextStart + nextDur);
+
+    return {
+      ...ph,
+      startTime: Number(nextStart.toFixed(2)),
+      duration: Number(nextDur.toFixed(2)),
+      endSec: Number((nextStart + nextDur).toFixed(2)),
+      words: remapWordsTiming(ph.words, nextStart, nextDur),
+      independent: hasSrcOverride,
+      styleOverride: nextOverride
+    };
+  });
+
+  const merged = {
+    ...targetSlide,
+    stylePackId: sourceSlide.stylePackId || targetSlide.stylePackId,
+    layoutMode: sourceSlide.layoutMode || targetSlide.layoutMode,
+    phraseMode: sourceSlide.phraseMode || targetSlide.phraseMode,
+    ...(includeTimeline
+      ? {
+          totalDurationSec: Number(sourceSlide.totalDurationSec ?? targetSlide.totalDurationSec ?? 4.5),
+          holdDurationSec: Number(sourceSlide.holdDurationSec ?? targetSlide.holdDurationSec ?? 1.6)
+        }
+      : {}),
+    typography: { ...(sourceSlide.typography || {}) },
+    transform: { ...(sourceSlide.transform || { offsetX: 0, offsetY: 0, rotation: 0 }) },
+    animation: { ...(sourceSlide.animation || {}) },
+    effects: { ...(sourceSlide.effects || {}) },
+    idle: { ...(sourceSlide.idle || { type: "none", intensity: 0 }) },
+    phrases: nextPhrases
+  };
+
+  const newHash = computeSlideSpecHash(merged);
+  const isStale =
+    merged.renderState?.status === "rendered" &&
+    merged.renderState?.renderedSpecHash &&
+    merged.renderState.renderedSpecHash !== newHash;
+
+  return {
+    ...merged,
+    renderState: {
+      ...merged.renderState,
+      status: isStale ? "stale" : merged.renderState?.status || "draft"
+    }
+  };
+}
