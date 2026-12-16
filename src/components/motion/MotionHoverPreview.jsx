@@ -81,9 +81,29 @@ function buildSimulatedSlideSpec(activeSlide, field, itemId, selectedPhraseIdx =
   }
 
   if (field === "layout") {
+    const hasAnyHero = (baseSlide.phrases || []).some((p) =>
+      (p.words || []).some((w) => w.isHero)
+    );
+    const needsHeroDemo =
+      !hasAnyHero &&
+      (itemId === "centered-hero" || itemId === "inline-contrast" || itemId === "anchor-swap");
+    const previewPhrases = (baseSlide.phrases || []).map((p) => ({
+      ...p,
+      offsetX: 0,
+      offsetY: 0,
+      words: (p.words || []).map((w, wi, arr) => ({
+        ...w,
+        isHero: needsHeroDemo ? wi === Math.floor(arr.length / 2) : w.isHero
+      }))
+    }));
     return {
       ...baseSlide,
-      layoutMode: itemId
+      layoutMode: itemId,
+      phrases: previewPhrases,
+      effects:
+        itemId === "echo-stack"
+          ? { ...(baseSlide.effects || {}), echoCount: Math.max(3, Number(baseSlide.effects?.echoCount || 0)) }
+          : baseSlide.effects
     };
   }
 
@@ -97,9 +117,8 @@ function buildSimulatedSlideSpec(activeSlide, field, itemId, selectedPhraseIdx =
             : {
                 ...p,
                 independent: true,
-                typography: {
-                  ...(baseSlide.typography || {}),
-                  ...(p.typography || {}),
+                styleOverride: {
+                  ...(p.styleOverride || {}),
                   fontFamily: itemId
                 }
               }
@@ -111,7 +130,12 @@ function buildSimulatedSlideSpec(activeSlide, field, itemId, selectedPhraseIdx =
       typography: {
         ...(baseSlide.typography || {}),
         fontFamily: itemId
-      }
+      },
+      phrases: (baseSlide.phrases || []).map((p) =>
+        p.independent && p.styleOverride?.fontFamily
+          ? { ...p, styleOverride: { ...p.styleOverride, fontFamily: itemId } }
+          : p
+      )
     };
   }
 
@@ -130,9 +154,8 @@ function buildSimulatedSlideSpec(activeSlide, field, itemId, selectedPhraseIdx =
             : {
                 ...p,
                 independent: true,
-                animation: {
-                  ...(baseSlide.animation || {}),
-                  ...(p.animation || {}),
+                styleOverride: {
+                  ...(p.styleOverride || {}),
                   ...animPatch
                 }
               }
@@ -144,7 +167,12 @@ function buildSimulatedSlideSpec(activeSlide, field, itemId, selectedPhraseIdx =
       animation: {
         ...(baseSlide.animation || {}),
         ...animPatch
-      }
+      },
+      phrases: (baseSlide.phrases || []).map((p) =>
+        p.independent && p.styleOverride
+          ? { ...p, styleOverride: { ...p.styleOverride, ...animPatch } }
+          : p
+      )
     };
   }
 
@@ -158,9 +186,8 @@ function buildSimulatedSlideSpec(activeSlide, field, itemId, selectedPhraseIdx =
             : {
                 ...p,
                 independent: true,
-                animation: {
-                  ...(baseSlide.animation || {}),
-                  ...(p.animation || {}),
+                styleOverride: {
+                  ...(p.styleOverride || {}),
                   easing: itemId
                 }
               }
@@ -172,7 +199,12 @@ function buildSimulatedSlideSpec(activeSlide, field, itemId, selectedPhraseIdx =
       animation: {
         ...(baseSlide.animation || {}),
         easing: itemId
-      }
+      },
+      phrases: (baseSlide.phrases || []).map((p) =>
+        p.independent && p.styleOverride?.easing
+          ? { ...p, styleOverride: { ...p.styleOverride, easing: itemId } }
+          : p
+      )
     };
   }
 
@@ -232,15 +264,20 @@ export function MotionHoverPreview({ item, anchorRect, options = {} }) {
 
     // Compute smart timing per field
     const phrases = simulatedSlide.phrases || [];
-    const lastPhraseEnd = phrases.reduce(
-      (maxEnd, p) => Math.max(maxEnd, Number(p.endSec || 0)),
-      0
-    );
-    const totalDur = Math.max(1.8, Number(simulatedSlide.totalDurationSec || 4.0));
-    const entranceWindow = Math.max(1.4, Math.min(totalDur, (lastPhraseEnd || 1.6) + 0.95));
-    const isStaticField = field === "font" || field === "layout";
+    const lastPhraseEnd = phrases.reduce((maxEnd, p) => {
+      const phStart = Number(p.startTime || 0);
+      const phDur = Math.max(0.2, Number(p.duration || 1.2));
+      const phEnd = Math.max(Number(p.endSec || 0), phStart + phDur);
+      const lastWordEnd = Array.isArray(p.words)
+        ? p.words.reduce((mw, w) => Math.max(mw, Number(w?.endTime || 0)), 0)
+        : 0;
+      return Math.max(maxEnd, phEnd, lastWordEnd);
+    }, 0);
+    const totalDur = Math.max(1.8, Number(simulatedSlide.totalDurationSec || 4.0), lastPhraseEnd + 0.8);
+    const entranceWindow = Math.max(1.6, Math.min(totalDur, (lastPhraseEnd || 1.6) + 0.95));
+    const isStaticField = field === "font";
     const isIdleField = field === "idle";
-    const settledTime = Math.min(totalDur, Math.max(1.2, (lastPhraseEnd || 1.2) + 0.35));
+    const settledTime = Math.min(totalDur, Math.max(1.2, (lastPhraseEnd || 1.2) + 0.65));
 
     const drawFrame = (nowTs) => {
       if (cancelled) return;

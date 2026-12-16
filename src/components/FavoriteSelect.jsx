@@ -27,6 +27,7 @@ export function FavoriteSelect({
   const triggerRef = useRef(null);
   const menuRef = useRef(null);
   const lastScrollTopRef = useRef(null);
+  const lastPointerRef = useRef(null);
 
   const favoriteSet = new Set(Array.isArray(favoriteIds) ? favoriteIds : []);
   const favoriteItems = (Array.isArray(favoriteIds) ? favoriteIds : [])
@@ -146,8 +147,15 @@ export function FavoriteSelect({
         key={`${keyPrefix}-${item.id}`}
         role="option"
         aria-selected={isSelected}
+        data-item-id={item.id}
         className={`fav-select-item ${isSelected ? "selected" : ""}`}
         onMouseEnter={(e) => handleRowMouseEnter(item, e)}
+        onMouseMove={(e) => {
+          lastPointerRef.current = { x: e.clientX, y: e.clientY };
+          if (hoveredPreview?.item?.id !== item.id) {
+            handleRowMouseEnter(item, e);
+          }
+        }}
       >
         <button
           type="button"
@@ -206,8 +214,29 @@ export function FavoriteSelect({
             style={menuStyle}
             onScroll={(e) => {
               lastScrollTopRef.current = e.currentTarget.scrollTop;
+              if (previewMode && lastPointerRef.current && menuRef.current) {
+                const { x, y } = lastPointerRef.current;
+                const elUnder = document.elementFromPoint(x, y)?.closest?.(".fav-select-item");
+                const itemId = elUnder?.getAttribute?.("data-item-id");
+                if (itemId && itemsById[itemId]) {
+                  const menuRect = menuRef.current.getBoundingClientRect();
+                  const rowRect = elUnder.getBoundingClientRect();
+                  setHoveredPreview({
+                    item: itemsById[itemId],
+                    anchorRect: {
+                      menuLeft: menuRect.left,
+                      menuRight: menuRect.right,
+                      rowTop: rowRect.top,
+                      rowHeight: rowRect.height
+                    }
+                  });
+                }
+              }
             }}
-            onMouseLeave={() => setHoveredPreview(null)}
+            onMouseLeave={() => {
+              lastPointerRef.current = null;
+              setHoveredPreview(null);
+            }}
           >
             {favoriteItems.length > 0 && (
               <div className="fav-select-group">
