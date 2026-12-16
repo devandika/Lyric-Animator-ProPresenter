@@ -445,7 +445,7 @@ export function CountdownOverlay({
             }}
             title={
               isInteractive
-                ? "Klik dan geser (drag) untuk memindahkan • Scroll mouse / klik ± untuk atur ukuran angka"
+                ? "Klik dan geser (drag) untuk memindahkan • Tarik sudut / scroll mouse untuk atur ukuran angka"
                 : undefined
             }
           >

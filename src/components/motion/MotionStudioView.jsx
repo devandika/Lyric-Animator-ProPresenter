@@ -1942,18 +1942,29 @@ export function MotionStudioView({ onBack = null } = {}) {
     notify("Lagu & seluruh file render lamanya berhasil dihapus bersih.");
   }
 
-  function handleApplyPackToSong(packId) {
-    if (!activeSong) return;
-    const regenerated = generateSongChoreography(activeSong.slides, packId, {
-      bpm: activeSong.bpm
-    }).map((s, idx) => ({
-      ...s,
-      renderState: {
-        ...activeSong.slides[idx]?.renderState,
-        status: activeSong.slides[idx]?.renderState?.status === "rendered" ? "stale" : "draft"
-      }
-    }));
-    persistSong({ ...activeSong, stylePackId: packId, slides: regenerated });
+  function handleApplyPackToActiveSlide(packId) {
+    if (!activeSong || !activeSlide) return;
+    undoForceNextRef.current = true;
+    updateActiveSlide((s) => {
+      const fresh = generateSlideChoreography(
+        {
+          slideId: s.slideId,
+          slideUuid: s.slideUuid,
+          index: s.index,
+          groupName: s.groupName,
+          label: s.label,
+          text: s.text,
+          phraseMode: s.phraseMode
+        },
+        packId,
+        { bpm: activeSong.bpm || 80 }
+      );
+      return {
+        ...fresh,
+        audioStartSec: s.audioStartSec,
+        renderState: s.renderState
+      };
+    });
     seekTo(0);
     setIsPlaying(true);
   }
@@ -2010,6 +2021,7 @@ export function MotionStudioView({ onBack = null } = {}) {
   function handleResetSlide() {
     if (!activeSlide) return;
     setSelectedPhraseIdx(null);
+    undoForceNextRef.current = true;
     updateActiveSlide((s) => {
       const fresh = generateSlideChoreography(
         {
@@ -2018,15 +2030,16 @@ export function MotionStudioView({ onBack = null } = {}) {
           index: s.index,
           groupName: s.groupName,
           label: s.label,
-          text: s.text
+          text: s.text,
+          phraseMode: s.phraseMode
         },
-        activeSong?.stylePackId || s.stylePackId || "worship-cinema-glow",
+        s.stylePackId || activeSong?.stylePackId || "worship-cinema-glow",
         {
           bpm: activeSong?.bpm || 80,
           allowVariation: false
         }
       );
-      return { ...fresh, renderState: s.renderState };
+      return { ...fresh, audioStartSec: s.audioStartSec, renderState: s.renderState };
     });
     seekTo(0);
     setIsPlaying(true);
@@ -2042,7 +2055,7 @@ export function MotionStudioView({ onBack = null } = {}) {
 
     const entranceIds = ENTRANCE_TYPES.map((e) => e.id);
     const easingIds = EASING_TYPES.map((e) => e.id);
-    const idleIds = IDLE_TYPES.map((i) => i.id);
+    const idleIds = IDLE_TYPES.map((i) => i.id).filter((id) => id !== "beat-pulse");
     const unitPool = ["word", "word", "char", "line"];
 
     const nextEntrance = pickRandom(
@@ -2055,13 +2068,13 @@ export function MotionStudioView({ onBack = null } = {}) {
 
     // Curated visual effect combos so every re-roll looks genuinely distinct & polished
     const effectPresets = [
-      { glowIntensity: 32, rgbSplit: 2.5, turbulenceAmount: 0, motionBlur: 0.3, sheenIntensity: 0.35, echoCount: 0, lightRays: 0.45, accentSparks: 0 },
-      { glowIntensity: 18, rgbSplit: 5.5, turbulenceAmount: 0, motionBlur: 0.45, sheenIntensity: 0, echoCount: 2, lightRays: 0, accentSparks: 0.4 },
-      { glowIntensity: 42, rgbSplit: 1.5, turbulenceAmount: 0, motionBlur: 0.2, sheenIntensity: 0.6, echoCount: 0, lightRays: 0.65, accentSparks: 0.35 },
+      { glowIntensity: 32, rgbSplit: 2.5, turbulenceAmount: 0, motionBlur: 0.3, sheenIntensity: 0.35, echoCount: 0, lightRays: 0, accentSparks: 0 },
+      { glowIntensity: 18, rgbSplit: 5.5, turbulenceAmount: 0, motionBlur: 0.45, sheenIntensity: 0, echoCount: 3, lightRays: 0, accentSparks: 0.4 },
+      { glowIntensity: 42, rgbSplit: 1.5, turbulenceAmount: 0, motionBlur: 0.2, sheenIntensity: 0.6, echoCount: 0, lightRays: 0, accentSparks: 0.35 },
       { glowIntensity: 12, rgbSplit: 0, turbulenceAmount: 14, motionBlur: 0.35, sheenIntensity: 0.25, echoCount: 0, lightRays: 0, accentSparks: 0 },
-      { glowIntensity: 26, rgbSplit: 4.0, turbulenceAmount: 0, motionBlur: 0.5, sheenIntensity: 0.5, echoCount: 1, lightRays: 0.25, accentSparks: 0.55 },
-      { glowIntensity: 8, rgbSplit: 0, turbulenceAmount: 0, motionBlur: 0.15, sheenIntensity: 0.7, echoCount: 0, lightRays: 0.3, accentSparks: 0 },
-      { glowIntensity: 36, rgbSplit: 3.0, turbulenceAmount: 8, motionBlur: 0.4, sheenIntensity: 0, echoCount: 2, lightRays: 0.4, accentSparks: 0.25 }
+      { glowIntensity: 26, rgbSplit: 4.0, turbulenceAmount: 0, motionBlur: 0.5, sheenIntensity: 0.5, echoCount: 0, lightRays: 0, accentSparks: 0.55 },
+      { glowIntensity: 8, rgbSplit: 0, turbulenceAmount: 0, motionBlur: 0.15, sheenIntensity: 0.7, echoCount: 0, lightRays: 0, accentSparks: 0 },
+      { glowIntensity: 36, rgbSplit: 3.0, turbulenceAmount: 8, motionBlur: 0.4, sheenIntensity: 0, echoCount: 3, lightRays: 0, accentSparks: 0.25 }
     ];
     const pickedFx = pickRandom(effectPresets);
 
@@ -3096,7 +3109,7 @@ export function MotionStudioView({ onBack = null } = {}) {
           <div className="ms-scroll" ref={songListRef} style={{ flex: "0 0 auto", height: `${songListHeight}px` }}>
             {songs.length === 0 ? (
               <div style={{ fontSize: 12, color: "#64748b", padding: 8 }}>
-                Belum ada lagu terdaftar. Klik <b>Daftarkan Lagu dari ProPresenter</b> atau <b>Lagu Demo</b>.
+                Belum ada lagu terdaftar. Klik <b>+ Lagu</b>, <b>Import</b>, atau <b>Demo</b>.
               </div>
             ) : (
               songs.map((song) => (
@@ -3954,10 +3967,10 @@ export function MotionStudioView({ onBack = null } = {}) {
                 <div className="ms-prop-section">
                   <div className="ms-prop-title">Style Pack & Layout</div>
                   <div className="ms-field">
-                    <label className="ms-label"><span>Style Pack (Seluruh Lagu)</span></label>
+                    <label className="ms-label"><span>Style Pack (Slide Ini)</span></label>
                     <FavoriteSelect
-                      value={activeSong?.stylePackId || "worship-cinema-glow"}
-                      onChange={(val) => handleApplyPackToSong(val)}
+                      value={activeSlide.stylePackId || activeSong?.stylePackId || "worship-cinema-glow"}
+                      onChange={(val) => handleApplyPackToActiveSlide(val)}
                       categories={stylePackSelectData.categories}
                       itemsById={stylePackSelectData.itemsById}
                       favoriteIds={favorites.stylePack || []}
