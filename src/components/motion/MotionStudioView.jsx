@@ -2312,17 +2312,31 @@ export function MotionStudioView({ onBack = null } = {}) {
         renderedCount++;
         cleanedCount += res.cleanedOldFiles || 0;
         if (res.movPath) lastMovPath = res.movPath;
+        const finishedRenderState = {
+          status: "rendered",
+          webmPath: res.webmPath,
+          movPath: res.movPath || slide.renderState?.movPath || "",
+          renderedSpecHash: res.specHash,
+          renderedAt: Date.now(),
+          error: ""
+        };
         updatedSlides[idx] = {
           ...slide,
-          renderState: {
-            status: "rendered",
-            webmPath: res.webmPath,
-            movPath: res.movPath || slide.renderState?.movPath || "",
-            renderedSpecHash: res.specHash,
-            renderedAt: Date.now(),
-            error: ""
-          }
+          renderState: finishedRenderState
         };
+        // Immediately reflect WEBM / MOV badge in the left Slide list as each slide finishes
+        setSongs((prev) =>
+          prev.map((song) =>
+            song.songId !== targetSongId
+              ? song
+              : {
+                  ...song,
+                  slides: song.slides.map((s, sIdx) =>
+                    sIdx === idx ? { ...s, renderState: finishedRenderState } : s
+                  )
+                }
+          )
+        );
       }
 
       // Only persist if the song still exists (do not resurrect deleted songs!)
