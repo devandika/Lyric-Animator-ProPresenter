@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { loadInitialConfig } from "../lib/appConfig";
 import { resolveShortcutAction } from "../lib/shortcutConfig";
 import { resolveEffectiveSlideConfig } from "../lib/smartScriptureDetector";
@@ -36,6 +36,9 @@ export function ProjectorOutputView({ isPopout = false }) {
     nextClip: null
   });
   const [failedMotionUrl, setFailedMotionUrl] = useState("");
+  const handleMotionPlaybackError = useCallback((url) => {
+    if (url) setFailedMotionUrl(url);
+  }, []);
   const bcRef = useRef(null);
   const configRef = useRef(config);
   configRef.current = config;
@@ -95,9 +98,9 @@ export function ProjectorOutputView({ isPopout = false }) {
     const toggleFullscreen = () => {
       if (!allowHtmlFullscreen) return;
       if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().catch(() => {});
+        document.documentElement.requestFullscreen().catch(() => { });
       } else {
-        document.exitFullscreen().catch(() => {});
+        document.exitFullscreen().catch(() => { });
       }
     };
     if (allowHtmlFullscreen) {
@@ -126,7 +129,7 @@ export function ProjectorOutputView({ isPopout = false }) {
           type: "SHORTCUT_ACTION",
           action
         });
-      } catch (_) {}
+      } catch (_) { }
     };
 
     window.addEventListener("keydown", onKeyDown);
@@ -148,12 +151,12 @@ export function ProjectorOutputView({ isPopout = false }) {
   const effectiveSlide =
     isAutoCalmMode || keepCalmFadeOnClear
       ? {
-          ...baseEffectiveSlide,
-          animationEnabled: false,
-          offTransitionMode: "fade",
-          textEffectEnabled: false,
-          isScriptureModeActive: isCurrentScripture
-        }
+        ...baseEffectiveSlide,
+        animationEnabled: false,
+        offTransitionMode: "fade",
+        textEffectEnabled: false,
+        isScriptureModeActive: isCurrentScripture
+      }
       : baseEffectiveSlide;
   const showAutoModeBadge = isAutoCalmMode;
   const autoModeBadgeLabel = isCurrentVideoLyric
@@ -171,9 +174,9 @@ export function ProjectorOutputView({ isPopout = false }) {
 
   const isMotionOverlayActive = Boolean(
     effectiveMotionClip &&
-      (effectiveMotionClip.webmUrl || effectiveMotionClip.slideSpec) &&
-      !isCurrentScripture &&
-      Boolean(slideText)
+    (effectiveMotionClip.webmUrl || effectiveMotionClip.slideSpec) &&
+    !isCurrentScripture &&
+    Boolean(slideText)
   );
 
   const content = (
@@ -185,9 +188,7 @@ export function ProjectorOutputView({ isPopout = false }) {
       <MotionLyricOverlay
         activeClip={isMotionOverlayActive ? effectiveMotionClip : null}
         nextClip={motionClipState.nextClip}
-        onPlaybackError={(url) => {
-          if (url) setFailedMotionUrl(url);
-        }}
+        onPlaybackError={handleMotionPlaybackError}
       />
       <ThemedLyricStage
         text={isMotionOverlayActive ? "" : slideText}
@@ -215,9 +216,8 @@ export function ProjectorOutputView({ isPopout = false }) {
     return (
       <div className="popout-screen">
         <div
-          className={`scripture-detected-badge ${
-            showAutoModeBadge ? "visible" : ""
-          }`}
+          className={`scripture-detected-badge ${showAutoModeBadge ? "visible" : ""
+            }`}
           aria-hidden={!showAutoModeBadge}
         >
           <span className="scripture-badge-dot" />

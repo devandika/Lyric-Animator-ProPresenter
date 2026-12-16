@@ -784,7 +784,7 @@ export function ProPresenterLiveApp() {
     const resolvedActive =
       enabled && textVal && !isScriptureSlide(textVal)
         ? resolveMotionClipFromIndex(liveIdx, {
-            slideUuid: slideUuidVal || meta.currSlideUuid || "",
+            slideUuid: slideUuidVal || meta.cueUuid || meta.currSlideUuid || "",
             presentationUuid: meta.presentationUuid || "",
             presentationName: meta.presentationName || "",
             slideIndex: effectiveSlideIndex,
@@ -992,6 +992,7 @@ export function ProPresenterLiveApp() {
         const lookScr = findMatchingLookScreen(meta?.lookScreens, screens, scrIdx);
         themeDepsRef.current.themeSlideUuid = extractLookThemeSlideUuid(lookScr);
         themeDepsRef.current.slideAllowed = lookScr?.slide !== false;
+        proMetaRef.current = meta;
         setProMeta(meta);
       },
       onError: (err) => {
@@ -1154,7 +1155,7 @@ export function ProPresenterLiveApp() {
   const resolvedMotionClip =
     motionLyricEnabled && displaySlideText && !isScriptureSlide(displaySlideText)
       ? resolveMotionClipFromIndex(motionLiveIndex, {
-          slideUuid: proMeta.currSlideUuid || "",
+          slideUuid: proMeta.cueUuid || proMeta.currSlideUuid || "",
           presentationUuid: proMeta.presentationUuid || "",
           presentationName: proMeta.presentationName || "",
           slideIndex: activeSlideIndexZeroBased,

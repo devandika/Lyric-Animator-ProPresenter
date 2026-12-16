@@ -138,6 +138,8 @@ function LiveMotionCanvasPlayer({ slideSpec, slideKey, frozen = false }) {
  */
 function MotionClipLayer({ clip, isExiting, onPlaybackError }) {
   const videoRef = useRef(null);
+  const onPlaybackErrorRef = useRef(onPlaybackError);
+  onPlaybackErrorRef.current = onPlaybackError;
   const useVideo = Boolean(clip?.webmUrl);
   const useLiveCanvas = !useVideo && Boolean(clip?.slideSpec);
 
@@ -150,14 +152,14 @@ function MotionClipLayer({ clip, isExiting, onPlaybackError }) {
       if (playPromise && typeof playPromise.catch === "function") {
         playPromise.catch((err) => {
           if (err && err.name !== "AbortError") {
-            onPlaybackError?.(clip.webmUrl);
+            onPlaybackErrorRef.current?.(clip.webmUrl);
           }
         });
       }
     } catch (_) {
-      onPlaybackError?.(clip.webmUrl);
+      onPlaybackErrorRef.current?.(clip.webmUrl);
     }
-  }, [useVideo, clip?.webmUrl, clip?.slideId, onPlaybackError]);
+  }, [useVideo, clip?.webmUrl, clip?.slideId]);
 
   if (useVideo) {
     return (
@@ -168,7 +170,7 @@ function MotionClipLayer({ clip, isExiting, onPlaybackError }) {
         muted
         playsInline
         preload="auto"
-        onError={() => onPlaybackError?.(clip.webmUrl)}
+        onError={() => onPlaybackErrorRef.current?.(clip.webmUrl)}
         style={{
           width: "100%",
           height: "100%",
