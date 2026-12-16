@@ -60,6 +60,9 @@ export function ProjectorOutputView({ isPopout = false }) {
         if (data.hasThemeInfo) {
           setThemeInfo(data.themeInfo || null);
         }
+        if ("motionClipState" in data) {
+          setMotionClipState(data.motionClipState || { activeClip: null, nextClip: null });
+        }
         setSlideText(data.text || "");
       } else if (data?.type === "CONFIG_UPDATE" && data.config) {
         setConfig(data.config);

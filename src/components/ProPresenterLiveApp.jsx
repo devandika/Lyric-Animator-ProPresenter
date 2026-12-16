@@ -761,6 +761,48 @@ export function ProPresenterLiveApp() {
       return false;
     }
   });
+  const motionLyricEnabledRef = useRef(motionLyricEnabled);
+  motionLyricEnabledRef.current = motionLyricEnabled;
+  const motionLiveIndexRef = useRef(motionLiveIndex);
+  motionLiveIndexRef.current = motionLiveIndex;
+  const failedMotionUrlRef = useRef(failedMotionUrl);
+  failedMotionUrlRef.current = failedMotionUrl;
+  const proMetaRef = useRef(proMeta);
+  proMetaRef.current = proMeta;
+
+  const buildMotionClipStateForSlide = useCallback((textVal, nextTextVal = "", slideUuidVal = "") => {
+    const enabled = motionLyricEnabledRef.current;
+    const liveIdx = motionLiveIndexRef.current;
+    const failedUrl = failedMotionUrlRef.current;
+    const meta = proMetaRef.current || {};
+    const resolvedActive =
+      enabled && textVal && !isScriptureSlide(textVal)
+        ? resolveMotionClipFromIndex(liveIdx, {
+            slideUuid: slideUuidVal || meta.currSlideUuid || "",
+            presentationUuid: meta.presentationUuid || "",
+            presentationName: meta.presentationName || "",
+            text: textVal
+          })
+        : null;
+    const activeClip = resolvedActive
+      ? resolvedActive.webmUrl && resolvedActive.webmUrl === failedUrl
+        ? resolvedActive.slideSpec
+          ? { ...resolvedActive, webmUrl: "" }
+          : null
+        : resolvedActive
+      : null;
+    const nextCand = nextTextVal || meta.afterSlide?.text || "";
+    const nextClip =
+      enabled && nextCand
+        ? resolveMotionClipFromIndex(liveIdx, {
+            slideUuid: meta.afterSlide?.uuid || "",
+            presentationUuid: meta.presentationUuid || "",
+            presentationName: meta.presentationName || "",
+            text: nextCand
+          })
+        : null;
+    return { activeClip, nextClip };
+  }, []);
   const toggleMotionLyricEnabled = useCallback(() => {
     setMotionLyricEnabled((prev) => {
       const next = !prev;
@@ -820,6 +862,7 @@ export function ProPresenterLiveApp() {
             text,
             nextText: nextText || "",
             config: configRef.current,
+            motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || ""),
             ...( !uuid && !text ? { hasThemeInfo: true, themeInfo: null } : {} )
           });
           return;
@@ -854,7 +897,8 @@ export function ProPresenterLiveApp() {
                 type: "SLIDE_UPDATE",
                 text,
                 nextText: nextText || "",
-                config: configRef.current
+                config: configRef.current,
+                motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || "")
               });
             }, 14)
           : null;
@@ -896,7 +940,8 @@ export function ProPresenterLiveApp() {
               nextText: nextText || "",
               config: configRef.current,
               hasThemeInfo: true,
-              themeInfo: nextTheme
+              themeInfo: nextTheme,
+              motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || "")
             });
           })
           .catch(() => {
@@ -910,7 +955,8 @@ export function ProPresenterLiveApp() {
               type: "SLIDE_UPDATE",
               text,
               nextText: nextText || "",
-              config: configRef.current
+              config: configRef.current,
+              motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || "")
             });
           });
       },
@@ -1284,7 +1330,8 @@ export function ProPresenterLiveApp() {
       text: "",
       nextText: "",
       hasThemeInfo: true,
-      themeInfo: null
+      themeInfo: null,
+      motionClipState: { activeClip: null, nextClip: null }
     });
     if (conn?.clearSlideLayer) {
       conn.clearSlideLayer().then((ok) => {
