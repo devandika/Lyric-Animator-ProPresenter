@@ -554,18 +554,23 @@ export function alignWhisperToSlides(slides, whisperWords = [], bpm = 80) {
     }
   }
 
-  // Pass 3: Clamp each slide's totalDurationSec so it never bleeds into the next slide
+  // Pass 3: Ensure no slide's end pin bleeds past the next slide, and no next slide starts before prev slide's end pin
   for (let i = 0; i < builtSlides.length - 1; i++) {
     const cur = builtSlides[i];
     const next = builtSlides[i + 1];
     if (
       typeof cur.audioStartSec === "number" &&
-      typeof next.audioStartSec === "number" &&
-      next.audioStartSec > cur.audioStartSec + 1.2
+      typeof next.audioStartSec === "number"
     ) {
-      const maxCleanDur = Number((next.audioStartSec - cur.audioStartSec).toFixed(2));
-      if (cur.totalDurationSec > maxCleanDur) {
-        cur.totalDurationSec = Math.max(1.5, maxCleanDur);
+      const gap = Number((next.audioStartSec - cur.audioStartSec).toFixed(2));
+      if (gap >= 1.2) {
+        if (cur.totalDurationSec > gap) {
+          cur.totalDurationSec = Number(Math.max(1.2, gap).toFixed(2));
+        }
+      } else {
+        // Next slide landed before/inside cur's minimum pin span — place it cleanly after cur's end pin
+        const curEnd = getSlideAudioEndSec(cur);
+        next.audioStartSec = curEnd;
       }
     }
   }
@@ -574,9 +579,21 @@ export function alignWhisperToSlides(slides, whisperWords = [], bpm = 80) {
 }
 
 /**
+ * Computes the audio end-pin timestamp (seconds) of a slide, matching the UI slider's end-pin calculation.
+ */
+export function getSlideAudioEndSec(slide, maxAudioDurationSec = Infinity) {
+  const start = Math.max(0, Number(slide?.audioStartSec ?? 0));
+  const dur = Math.max(1.2, Number(slide?.totalDurationSec || 4.0));
+  const rawEnd = start + dur;
+  const maxDur = Number(maxAudioDurationSec);
+  const capped = Number.isFinite(maxDur) && maxDur > 0 ? Math.min(maxDur, rawEnd) : rawEnd;
+  return Number(capped.toFixed(2));
+}
+
+/**
  * Re-aligns ONLY a single slide (e.g. Slide N+1 after user manually calibrates Slide N)
- * strictly after `minAudioStartSec` (and before `maxAudioEndSec` if Slide N+2 is already ahead),
- * without touching Slide N+2 or any other slide.
+ * strictly after `minAudioStartSec` (the previous slide's end pin) and before `maxAudioEndSec`
+ * if Slide N+2 is already ahead, without touching Slide N+2 or any other slide.
  */
 export function realignSingleSlideAfterTime(
   slide,
@@ -599,11 +616,11 @@ export function realignSingleSlideAfterTime(
 
   if (filteredWords.length > 0) {
     const [aligned] = alignWhisperToSlides([slide], filteredWords, bpm);
-    if (aligned && aligned.whisperMatched && aligned.audioStartSec >= minT - 0.2) {
+    if (aligned && aligned.whisperMatched) {
       const clampedStart = Number(Math.max(minT, aligned.audioStartSec).toFixed(2));
       let nextDur = aligned.totalDurationSec;
       if (hasMaxBound && clampedStart + nextDur > maxT) {
-        nextDur = Number(Math.max(1.5, maxT - clampedStart).toFixed(2));
+        nextDur = Number(Math.max(1.2, maxT - clampedStart).toFixed(2));
       }
       return {
         ...aligned,
@@ -613,11 +630,11 @@ export function realignSingleSlideAfterTime(
     }
   }
 
-  // Fallback: place cleanly after Slide N without crossing into Slide N+2
+  // Fallback: place cleanly at/after minT (previous slide's end pin) without crossing into Slide N+2
   const rawFallback = Number.isFinite(Number(fallbackStartSec))
     ? Math.max(minT, Number(fallbackStartSec))
     : minT;
-  const safeStart = hasMaxBound ? Math.min(rawFallback, Math.max(minT, maxT - 1.5)) : rawFallback;
+  const safeStart = hasMaxBound ? Math.min(rawFallback, Math.max(minT, maxT - 1.2)) : rawFallback;
   return {
     ...slide,
     audioStartSec: Number(safeStart.toFixed(2)),

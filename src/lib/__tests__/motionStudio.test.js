@@ -13,6 +13,7 @@ import {
 import {
   alignWhisperToSlides,
   detectLyricsLanguage,
+  getSlideAudioEndSec,
   realignSingleSlideAfterTime
 } from "../motion/whisperAligner.js";
 import {
@@ -532,6 +533,69 @@ describe("Motion Lyric Studio — Project Store & Auto-Cleanup of Old Renders", 
     expect(updatedSlide2.audioStartSec).toBeCloseTo(29.88, 1);
     expect(updatedSlide2.audioStartSec).toBeGreaterThan(24.8);
     expect(updatedSlide2.audioStartSec).toBeLessThan(42.0);
+  });
+
+  it("enforces Slide N+1 strictly after Slide N's end pin (ignoring occurrences inside Slide N's pin span)", () => {
+    const slides = generateSongChoreography(
+      [
+        { uuid: "s1", groupName: "Verse 1", text: "Gita sorga bergema" },
+        { uuid: "s2", groupName: "Verse 2", text: "Damai dan sejahtera" }
+      ],
+      "worship-cinema-glow",
+      { bpm: 84 }
+    );
+    const prevSlide = { ...slides[0], audioStartSec: 20.0, totalDurationSec: 6.0 };
+    const prevEnd = getSlideAudioEndSec(prevSlide);
+    expect(prevEnd).toBe(26.0);
+
+    const whisperWords = [
+      // Occurrence at 22.0s is after prevStart+0.8s (20.8s) but BEFORE prevEnd (26.0s) — must be ignored!
+      { word: "damai", start: 22.0, end: 22.4 },
+      { word: "dan", start: 22.5, end: 22.8 },
+      { word: "sejahtera", start: 22.9, end: 23.6 },
+      // Real occurrence after prevEnd (26.0s)
+      { word: "damai", start: 28.0, end: 28.5 },
+      { word: "dan", start: 28.6, end: 28.9 },
+      { word: "sejahtera", start: 29.0, end: 29.8 }
+    ];
+
+    const updated = realignSingleSlideAfterTime(
+      { ...slides[1], audioStartSec: 22.0 },
+      whisperWords,
+      prevEnd,
+      84,
+      null,
+      prevEnd
+    );
+    expect(updated.whisperMatched).toBe(true);
+    expect(updated.audioStartSec).toBeGreaterThanOrEqual(prevEnd);
+    expect(updated.audioStartSec).toBeCloseTo(27.88, 1);
+  });
+
+  it("clamps matched Slide N+1 with back-filled leading words to >= prevEnd instead of rejecting the match", () => {
+    const slides = generateSongChoreography(
+      [{ uuid: "s2", groupName: "Verse 2", text: "Sungguh damai dan sejahtera" }],
+      "worship-cinema-glow",
+      { bpm: 72 }
+    );
+    const prevEnd = 26.0;
+    // First word "Sungguh" missed by Whisper; remaining words start right at 26.05s
+    const whisperWords = [
+      { word: "damai", start: 26.05, end: 26.4 },
+      { word: "dan", start: 26.45, end: 26.7 },
+      { word: "sejahtera", start: 26.8, end: 27.6 }
+    ];
+
+    const updated = realignSingleSlideAfterTime(
+      { ...slides[0], audioStartSec: 18.0 },
+      whisperWords,
+      prevEnd,
+      72,
+      null,
+      prevEnd
+    );
+    expect(updated.whisperMatched).toBe(true);
+    expect(updated.audioStartSec).toBeGreaterThanOrEqual(prevEnd);
   });
 
   it("detects Baris 2 start & end accurately across a 3.5s musical pause and misheard middle words", () => {

@@ -30,6 +30,7 @@ import { renderSlideToVideo } from "../../lib/motion/motionRenderClient";
 import {
   alignWhisperToSlides,
   detectLyricsLanguage,
+  getSlideAudioEndSec,
   realignSingleSlideAfterTime
 } from "../../lib/motion/whisperAligner";
 import {
@@ -577,9 +578,20 @@ export function MotionStudioView({ onBack = null } = {}) {
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      const curSong = songsRef.current.find((s) => s.songId === activeSongIdRef.current);
+      const curIdx = activeSlideIdxRef.current;
+      const curSlide = curSong?.slides?.[curIdx];
+      if (curSong?.audioUrl && curSlide) {
+        const realigned = realignNextSlideAfterPrevEnd(curSong, curIdx);
+        if (realigned) {
+          const nextSlides = curSong.slides.map((s, idx) =>
+            idx === realigned.nextIdx ? realigned.updatedNext : s
+          );
+          persistSong({ ...curSong, slides: nextSlides }, { immediate: true });
+          notify(`Slide #${realigned.nextIdx + 1} dideteksi ulang ke ${formatMmSs(realigned.updatedNext.audioStartSec, true)}.`);
+        }
+      }
       if (wasPlaying) {
-        const curSong = songsRef.current.find((s) => s.songId === activeSongIdRef.current);
-        const curSlide = curSong?.slides?.[activeSlideIdxRef.current];
         const maxDur = Math.max(1.2, Number(curSlide?.totalDurationSec || 4.5));
         if (currentTimeRef.current < maxDur - 0.05) {
           setIsPlaying(true);
@@ -813,12 +825,14 @@ export function MotionStudioView({ onBack = null } = {}) {
       const prevSlide = activeSong.slides?.[activeSlideIdx - 1];
       const prevStart = Number(prevSlide?.audioStartSec);
       const curStart = Number(activeSlide.audioStartSec ?? 0);
-      if (Number.isFinite(prevStart) && curStart <= prevStart + 0.5) {
-        const minCurStart = prevStart + 0.8;
-        const fallbackCurStart = prevStart + Math.max(1.5, Number(prevSlide?.totalDurationSec || 4.0));
+      const audioDur = Number(activeSong.audioDurationSec || 0);
+      const prevEnd = getSlideAudioEndSec(prevSlide, audioDur > 0 ? audioDur : Infinity);
+      if (Number.isFinite(prevStart) && curStart < prevEnd - 0.05) {
+        const minCurStart = prevEnd;
+        const fallbackCurStart = prevEnd;
         const nextSlide = activeSong.slides?.[activeSlideIdx + 1];
         const maxCurEnd =
-          nextSlide && Number(nextSlide.audioStartSec ?? 0) > minCurStart + 1.5
+          nextSlide && Number(nextSlide.audioStartSec ?? 0) > minCurStart + 1.2
             ? Number(nextSlide.audioStartSec)
             : null;
         const updatedCur = realignSingleSlideAfterTime(
@@ -1786,10 +1800,20 @@ export function MotionStudioView({ onBack = null } = {}) {
       dragStateRef.current = null;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      const curSong = songsRef.current.find((s) => s.songId === activeSongIdRef.current);
+      const curIdx = activeSlideIdxRef.current;
+      const curSlide = curSong?.slides?.[curIdx];
+      if (curSong?.audioUrl && curSlide) {
+        const realigned = realignNextSlideAfterPrevEnd(curSong, curIdx);
+        if (realigned) {
+          const nextSlides = curSong.slides.map((s, idx) =>
+            idx === realigned.nextIdx ? realigned.updatedNext : s
+          );
+          persistSong({ ...curSong, slides: nextSlides }, { immediate: true });
+        }
+      }
       // Do NOT reset red playhead to 0; keep exact position and resume if previously playing
       if (wasPlaying) {
-        const curSong = songsRef.current.find((s) => s.songId === activeSongIdRef.current);
-        const curSlide = curSong?.slides?.[activeSlideIdxRef.current];
         const maxDur = Math.max(1.2, Number(curSlide?.totalDurationSec || 4.5));
         if (currentTimeRef.current < maxDur - 0.05) {
           setIsPlaying(true);
@@ -2616,6 +2640,41 @@ export function MotionStudioView({ onBack = null } = {}) {
     window.addEventListener("pointerup", onUp);
   }
 
+  // Rule: Next slide (Slide N+1) MUST start at or after the end pin of Slide N.
+  // If Slide N+1 is before Slide N's end pin, immediately re-analyze ONLY Slide N+1 starting from Slide N's end pin.
+  // Slide N+2 and beyond are NOT touched so already-aligned later slides never shift.
+  function realignNextSlideAfterPrevEnd(song, prevSlideIdx, overrideSlides = null) {
+    const slidesArr = overrideSlides || song?.slides;
+    if (!song || !Array.isArray(slidesArr)) return null;
+    const prevSlide = slidesArr[prevSlideIdx];
+    const nextIdx = prevSlideIdx + 1;
+    const nextSlide = slidesArr[nextIdx];
+    if (!prevSlide || !nextSlide) return null;
+
+    const prevStart = Number(prevSlide.audioStartSec);
+    if (!Number.isFinite(prevStart)) return null;
+    const audioDur = Number(song.audioDurationSec || 0);
+    const prevEnd = getSlideAudioEndSec(prevSlide, audioDur > 0 ? audioDur : Infinity);
+    const nextStart = Number(nextSlide.audioStartSec ?? 0);
+    if (nextStart >= prevEnd - 0.05) return null;
+
+    const slideAfterNext = slidesArr[prevSlideIdx + 2];
+    const maxNextEnd =
+      slideAfterNext && Number(slideAfterNext.audioStartSec ?? 0) > prevEnd + 1.2
+        ? Number(slideAfterNext.audioStartSec)
+        : null;
+
+    const updatedNext = realignSingleSlideAfterTime(
+      nextSlide,
+      song.whisperWords || [],
+      prevEnd,
+      song.bpm || 80,
+      maxNextEnd,
+      prevEnd
+    );
+    return { nextIdx, updatedNext };
+  }
+
   function handleSetSlideAudioStart(targetSec) {
     const curSongId = activeSongIdRef.current;
     const curSlideIdx = activeSlideIdxRef.current;
@@ -2630,29 +2689,10 @@ export function MotionStudioView({ onBack = null } = {}) {
     const nextSlides = currentSong.slides.map((s) => s);
     nextSlides[curSlideIdx] = { ...curSlide, audioStartSec: clamped };
 
-    // Rule: Only re-detect the immediate next slide (Slide N+1) if its start is <= Slide N's start.
-    // Slide N+2 and beyond are NOT touched so already-aligned later slides never shift!
-    const nextIdx = curSlideIdx + 1;
-    const nextSlide = nextSlides[nextIdx];
-    if (nextSlide && Number(nextSlide.audioStartSec ?? 0) <= clamped + 0.5) {
-      const minNextStart = clamped + 0.8;
-      const fallbackNextStart = clamped + Math.max(1.5, Number(curSlide.totalDurationSec || 4.0));
-      const slideAfterNext = nextSlides[curSlideIdx + 2];
-      const maxNextEnd =
-        slideAfterNext && Number(slideAfterNext.audioStartSec ?? 0) > minNextStart + 1.5
-          ? Number(slideAfterNext.audioStartSec)
-          : null;
-
-      const updatedNext = realignSingleSlideAfterTime(
-        nextSlide,
-        currentSong.whisperWords || [],
-        minNextStart,
-        currentSong.bpm || 80,
-        maxNextEnd,
-        fallbackNextStart
-      );
-      nextSlides[nextIdx] = updatedNext;
-      realignedNextInfo = ` · Slide #${nextIdx + 1} dideteksi ulang ke ${formatMmSs(updatedNext.audioStartSec, true)}`;
+    const realigned = realignNextSlideAfterPrevEnd(currentSong, curSlideIdx, nextSlides);
+    if (realigned) {
+      nextSlides[realigned.nextIdx] = realigned.updatedNext;
+      realignedNextInfo = ` · Slide #${realigned.nextIdx + 1} dideteksi ulang ke ${formatMmSs(realigned.updatedNext.audioStartSec, true)}`;
     }
 
     fullAudioPlayingRef.current = false;
