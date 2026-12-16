@@ -490,7 +490,7 @@ export class ProPresenterConnector {
     // Always emit slide text/UUID immediately without waiting for screens or presentation JSON
     if (isSlideChanged) {
       this.lastSlideVisible = slideLayerActive;
-      this.emitSlideChange(effectiveText, effectiveUuid);
+      this.emitSlideChange(effectiveText, effectiveUuid, neighborInfo.matchedIdx);
     }
 
     this.ensureAudienceScreensAsync(baseUrl);
@@ -895,7 +895,7 @@ export class ProPresenterConnector {
     };
   }
 
-  emitSlideChange(newText, newUuid = "") {
+  emitSlideChange(newText, newUuid = "", slideIndex = -1) {
     const trimmed = String(newText || "").trim();
     const uuid = String(newUuid || "").trim().toLowerCase();
     this.currentText = trimmed;
@@ -903,6 +903,7 @@ export class ProPresenterConnector {
     this.onSlideChange({
       text: trimmed,
       uuid,
+      slideIndex: Number.isInteger(slideIndex) ? slideIndex : -1,
       nextText: this.nextText,
       timestamp: Date.now()
     });

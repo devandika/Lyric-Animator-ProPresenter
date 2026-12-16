@@ -417,6 +417,8 @@ function createMotionProjectStore(baseRootDir, laguRootDir = null) {
   function buildLiveMotionIndex() {
     const songs = listSongs();
     const bySlideUuid = {};
+    const byPresAndIndex = {};
+    const byTitleAndIndex = {};
     const byPresAndText = {};
     const byTitleAndText = {};
     const byTextOnly = {};
@@ -424,20 +426,23 @@ function createMotionProjectStore(baseRootDir, laguRootDir = null) {
     for (const song of songs) {
       const presUuid = String(song.presentationUuid || "").toLowerCase();
       const titleKey = normalizeMatchKey(song.title || "");
-      for (const slide of song.slides || []) {
+      for (let sIdx = 0; sIdx < (song.slides || []).length; sIdx++) {
+        const slide = song.slides[sIdx];
         const textKey = normalizeMatchKey(slide.text);
         if (!textKey) continue;
 
         const rawWebmPath = slide?.renderState?.webmPath || "";
         const hasWebm = Boolean(rawWebmPath && fs.existsSync(rawWebmPath));
         const { renderState: _omitRenderState, ...cleanSlideSpec } = slide;
+        const slideIndex = Number.isFinite(Number(slide.index)) ? Number(slide.index) : sIdx;
 
         const entry = {
           songId: song.songId,
           songTitle: song.title || "",
           slideId: slide.slideId,
           slideUuid: String(slide.slideUuid || "").toLowerCase(),
-          index: slide.index,
+          index: slideIndex,
+          textKey,
           hasWebm,
           webmPath: hasWebm ? rawWebmPath : "",
           webmUrl: hasWebm ? pathToFileURL(rawWebmPath).href : "",
@@ -450,10 +455,18 @@ function createMotionProjectStore(baseRootDir, laguRootDir = null) {
           bySlideUuid[entry.slideUuid] = entry;
         }
         if (presUuid) {
-          byPresAndText[`${presUuid}::${textKey}`] = entry;
+          byPresAndIndex[`${presUuid}::${slideIndex}`] = entry;
+          const ptKey = `${presUuid}::${textKey}`;
+          if (!byPresAndText[ptKey] || (hasWebm && !byPresAndText[ptKey].hasWebm)) {
+            byPresAndText[ptKey] = entry;
+          }
         }
         if (titleKey) {
-          byTitleAndText[`${titleKey}::${textKey}`] = entry;
+          byTitleAndIndex[`${titleKey}::${slideIndex}`] = entry;
+          const ttKey = `${titleKey}::${textKey}`;
+          if (!byTitleAndText[ttKey] || (hasWebm && !byTitleAndText[ttKey].hasWebm)) {
+            byTitleAndText[ttKey] = entry;
+          }
         }
         if (!byTextOnly[textKey] || (hasWebm && !byTextOnly[textKey].hasWebm)) {
           byTextOnly[textKey] = entry;
@@ -464,6 +477,8 @@ function createMotionProjectStore(baseRootDir, laguRootDir = null) {
     return {
       songCount: songs.length,
       bySlideUuid,
+      byPresAndIndex,
+      byTitleAndIndex,
       byPresAndText,
       byTitleAndText,
       byTextOnly

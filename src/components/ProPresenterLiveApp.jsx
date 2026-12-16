@@ -770,17 +770,24 @@ export function ProPresenterLiveApp() {
   const proMetaRef = useRef(proMeta);
   proMetaRef.current = proMeta;
 
-  const buildMotionClipStateForSlide = useCallback((textVal, nextTextVal = "", slideUuidVal = "") => {
+  const buildMotionClipStateForSlide = useCallback((textVal, nextTextVal = "", slideUuidVal = "", slideIndexVal = -1) => {
     const enabled = motionLyricEnabledRef.current;
     const liveIdx = motionLiveIndexRef.current;
     const failedUrl = failedMotionUrlRef.current;
     const meta = proMetaRef.current || {};
+    const effectiveSlideIndex =
+      Number.isInteger(slideIndexVal) && slideIndexVal >= 0
+        ? slideIndexVal
+        : Number.isInteger(meta.slidePosition?.index) && meta.slidePosition.index > 0
+          ? meta.slidePosition.index - 1
+          : -1;
     const resolvedActive =
       enabled && textVal && !isScriptureSlide(textVal)
         ? resolveMotionClipFromIndex(liveIdx, {
             slideUuid: slideUuidVal || meta.currSlideUuid || "",
             presentationUuid: meta.presentationUuid || "",
             presentationName: meta.presentationName || "",
+            slideIndex: effectiveSlideIndex,
             text: textVal
           })
         : null;
@@ -798,6 +805,7 @@ export function ProPresenterLiveApp() {
             slideUuid: meta.afterSlide?.uuid || "",
             presentationUuid: meta.presentationUuid || "",
             presentationName: meta.presentationName || "",
+            slideIndex: effectiveSlideIndex >= 0 ? effectiveSlideIndex + 1 : -1,
             text: nextCand
           })
         : null;
@@ -835,7 +843,7 @@ export function ProPresenterLiveApp() {
       onStatusChange: (status) => {
         setConnStatus(status);
       },
-      onSlideChange: ({ text, uuid, nextText }) => {
+      onSlideChange: ({ text, uuid, slideIndex = -1, nextText }) => {
         const slideKey = `${uuid}::${text}`;
         if (suppressedSlideKeyRef.current && suppressedSlideKeyRef.current === slideKey) {
           return;
@@ -862,7 +870,7 @@ export function ProPresenterLiveApp() {
             text,
             nextText: nextText || "",
             config: configRef.current,
-            motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || ""),
+            motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || "", slideIndex),
             ...( !uuid && !text ? { hasThemeInfo: true, themeInfo: null } : {} )
           });
           return;
@@ -898,7 +906,7 @@ export function ProPresenterLiveApp() {
                 text,
                 nextText: nextText || "",
                 config: configRef.current,
-                motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || "")
+                motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || "", slideIndex)
               });
             }, 14)
           : null;
@@ -941,7 +949,7 @@ export function ProPresenterLiveApp() {
               config: configRef.current,
               hasThemeInfo: true,
               themeInfo: nextTheme,
-              motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || "")
+              motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || "", slideIndex)
             });
           })
           .catch(() => {
@@ -956,7 +964,7 @@ export function ProPresenterLiveApp() {
               text,
               nextText: nextText || "",
               config: configRef.current,
-              motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || "")
+              motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || "", slideIndex)
             });
           });
       },
@@ -1139,12 +1147,17 @@ export function ProPresenterLiveApp() {
   const isSlideActive = Boolean(displaySlideText) || hasSlideMedia;
 
   // Resolve Motion Lyric clip (pre-rendered WebM or real-time Live Canvas spec) when toggle is ON
+  const activeSlideIndexZeroBased =
+    Number.isInteger(proMeta.slidePosition?.index) && proMeta.slidePosition.index > 0
+      ? proMeta.slidePosition.index - 1
+      : -1;
   const resolvedMotionClip =
     motionLyricEnabled && displaySlideText && !isScriptureSlide(displaySlideText)
       ? resolveMotionClipFromIndex(motionLiveIndex, {
           slideUuid: proMeta.currSlideUuid || "",
           presentationUuid: proMeta.presentationUuid || "",
           presentationName: proMeta.presentationName || "",
+          slideIndex: activeSlideIndexZeroBased,
           text: displaySlideText
         })
       : null;
@@ -1163,6 +1176,7 @@ export function ProPresenterLiveApp() {
           slideUuid: proMeta.afterSlide?.uuid || "",
           presentationUuid: proMeta.presentationUuid || "",
           presentationName: proMeta.presentationName || "",
+          slideIndex: activeSlideIndexZeroBased >= 0 ? activeSlideIndexZeroBased + 1 : -1,
           text: nextCandidateText
         })
       : null;

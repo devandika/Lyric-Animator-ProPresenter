@@ -12,11 +12,11 @@ function getMotionClipIdentity(clip) {
 
 /**
  * O(1) lookup for Motion Studio clips (pre-rendered WebM Alpha OR live Canvas spec).
- * Priority: slideUuid -> presentationUuid+text -> songTitle+text -> textOnly.
+ * Priority: slideUuid -> presentationUuid+slideIndex -> songTitle+slideIndex -> presentationUuid+text -> songTitle+text -> textOnly.
  */
 export function resolveMotionClipFromIndex(
   liveIndex,
-  { slideUuid = "", presentationUuid = "", presentationName = "", text = "" } = {}
+  { slideUuid = "", presentationUuid = "", presentationName = "", slideIndex = -1, text = "" } = {}
 ) {
   if (!liveIndex || !text) return null;
   const sUuid = String(slideUuid || "").toLowerCase();
@@ -27,11 +27,30 @@ export function resolveMotionClipFromIndex(
   if (!textKey) return null;
 
   const pUuid = String(presentationUuid || "").toLowerCase();
+  const titleKey = normalizeLyricMatchKey(presentationName);
+  const validIndex = Number.isInteger(slideIndex) && slideIndex >= 0;
+
+  if (validIndex) {
+    if (pUuid) {
+      const idxEntry = liveIndex.byPresAndIndex?.[`${pUuid}::${slideIndex}`];
+      const entryTextKey = idxEntry?.textKey || normalizeLyricMatchKey(idxEntry?.slideSpec?.text || "");
+      if (idxEntry && entryTextKey === textKey) {
+        return idxEntry;
+      }
+    }
+    if (titleKey) {
+      const idxEntry = liveIndex.byTitleAndIndex?.[`${titleKey}::${slideIndex}`];
+      const entryTextKey = idxEntry?.textKey || normalizeLyricMatchKey(idxEntry?.slideSpec?.text || "");
+      if (idxEntry && entryTextKey === textKey) {
+        return idxEntry;
+      }
+    }
+  }
+
   if (pUuid && liveIndex.byPresAndText?.[`${pUuid}::${textKey}`]) {
     return liveIndex.byPresAndText[`${pUuid}::${textKey}`];
   }
 
-  const titleKey = normalizeLyricMatchKey(presentationName);
   if (titleKey && liveIndex.byTitleAndText?.[`${titleKey}::${textKey}`]) {
     return liveIndex.byTitleAndText[`${titleKey}::${textKey}`];
   }
@@ -183,6 +202,8 @@ export function MotionLyricOverlay({ activeClip, nextClip, onPlaybackError = nul
   const seqRef = useRef(0);
   const lastIdentityRef = useRef("");
   const cleanupTimersRef = useRef(new Map());
+  const activeClipRef = useRef(activeClip);
+  activeClipRef.current = activeClip;
 
   const currentIdentity = getMotionClipIdentity(activeClip);
 
@@ -190,6 +211,7 @@ export function MotionLyricOverlay({ activeClip, nextClip, onPlaybackError = nul
     if (currentIdentity === lastIdentityRef.current) return;
     lastIdentityRef.current = currentIdentity;
 
+    const clipSnapshot = activeClipRef.current;
     const newUid = currentIdentity ? ++seqRef.current : null;
 
     setLayers((prev) => {
@@ -206,11 +228,11 @@ export function MotionLyricOverlay({ activeClip, nextClip, onPlaybackError = nul
         return { ...layer, phase: "exiting" };
       });
 
-      if (newUid && activeClip) {
+      if (newUid && clipSnapshot) {
         updated.push({
           uid: newUid,
           identity: currentIdentity,
-          clip: activeClip,
+          clip: clipSnapshot,
           phase: "entering"
         });
       }
@@ -232,7 +254,7 @@ export function MotionLyricOverlay({ activeClip, nextClip, onPlaybackError = nul
       };
     }
     return undefined;
-  }, [currentIdentity, activeClip]);
+  }, [currentIdentity]);
 
   useEffect(() => {
     return () => {
