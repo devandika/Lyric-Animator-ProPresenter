@@ -145,16 +145,12 @@ export function buildSlidePhrases(
       });
     });
 
-    const heroSet = detectHeroWordIndices(
-      flatWords.map((w) => w.text),
-      section
-    );
-
     const phraseStart = Number(cursor.toFixed(2));
     let wordCursor = phraseStart;
 
     const words = flatWords.map((item, wIdx) => {
-      const isHero = heroSet.has(wIdx);
+      // Do not auto-select Hero Words by default; user picks accent words manually in Inspector
+      const isHero = false;
       const wStart = Number(wordCursor.toFixed(2));
       const wDur = Number(
         (isHero ? Math.max(0.42, wordStep * 2.2) : Math.max(0.28, wordStep * 1.4)).toFixed(2)

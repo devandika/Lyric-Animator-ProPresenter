@@ -110,7 +110,6 @@ export const LAYOUT_MODES = [
   { id: "stacked-poster", label: "Stacked Poster Auto-Fit" },
   { id: "stepped-serif", label: "Stepped Editorial Serif" },
   { id: "echo-stack", label: "Echo Outline Stack" },
-  { id: "repeat-wall", label: "Solid Neon Repeat Wall" },
   { id: "inline-contrast", label: "Inline Light + Bold" },
   { id: "anchor-swap", label: "Anchor + Hero Contrast" },
   { id: "playful-tilt", label: "Playful Organic Tilt" },
@@ -147,6 +146,11 @@ export const EASING_TYPES = [
 export const IDLE_TYPES = [
   { id: "none", label: "Diam (Static)" },
   { id: "slow-push", label: "Slow Camera Push-In" },
+  { id: "gentle-zoom-in", label: "Zoom In Pelan (Gentle)" },
+  { id: "gentle-zoom-out", label: "Slow Zoom Out (Pull-Back)" },
+  { id: "slow-breathe", label: "Breathing (Napas Halus)" },
+  { id: "gentle-sway", label: "Gentle Sway (Ayun Halus)" },
+  { id: "tracking-expand", label: "Slow Tracking Expand" },
   { id: "wiggle", label: "Organic Wiggle" },
   { id: "beat-pulse", label: "Beat Pulse (BPM)" },
   { id: "float-drift", label: "Worship Float Drift" }

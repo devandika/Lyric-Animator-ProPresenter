@@ -155,6 +155,64 @@ function computeIdleTransform(slideSpec, timeSec) {
         rotDeg: 0
       };
     }
+    case "gentle-zoom-in": {
+      const dur = Math.max(2, slideSpec.totalDurationSec || 4.5);
+      const progress = clamp01(timeSec / dur);
+      const eased = 1 - Math.pow(1 - progress, 1.35);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: 1 + 0.26 * intensity * eased,
+        rotDeg: 0,
+        trackingDelta: 0
+      };
+    }
+    case "gentle-zoom-out": {
+      const dur = Math.max(2, slideSpec.totalDurationSec || 4.5);
+      const progress = clamp01(timeSec / dur);
+      const eased = 1 - Math.pow(1 - progress, 1.35);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: 1 + 0.26 * intensity * (1 - eased),
+        rotDeg: 0,
+        trackingDelta: 0
+      };
+    }
+    case "slow-breathe": {
+      // Slow ~4s breathing cycle (smooth, never twitches)
+      const wave = Math.sin(timeSec * 1.55);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: 1 + wave * 0.025 * intensity,
+        rotDeg: 0,
+        trackingDelta: 0
+      };
+    }
+    case "gentle-sway": {
+      // Soft pendulum sway with subtle horizontal drift
+      const wave = Math.sin(timeSec * 1.1);
+      return {
+        dx: wave * 8 * intensity,
+        dy: 0,
+        scale: 1,
+        rotDeg: wave * 1.35 * intensity,
+        trackingDelta: 0
+      };
+    }
+    case "tracking-expand": {
+      const dur = Math.max(2, slideSpec.totalDurationSec || 4.5);
+      const progress = clamp01(timeSec / dur);
+      const eased = 1 - Math.pow(1 - progress, 1.25);
+      return {
+        dx: 0,
+        dy: 0,
+        scale: 1,
+        rotDeg: 0,
+        trackingDelta: 12 * intensity * eased
+      };
+    }
     case "wiggle": {
       // Smooth multi-octave organic AE wiggle (no high-frequency twitch)
       const f = 1.15;
@@ -449,6 +507,8 @@ function drawStyledWord(ctx, wordText, x, y, opts) {
     shadowOpacity,
     echoCount,
     echoSpread,
+    echoAlpha = 1,
+    echoDirection = "both",
     lineHeightPx,
     motionBlur,
     velocity,
@@ -495,19 +555,23 @@ function drawStyledWord(ctx, wordText, x, y, opts) {
   }
 
   // 1. Echo Outline Stack (Serukan Namanya signature effect)
-  if (echoCount > 0) {
+  if (echoCount > 0 && echoAlpha > 0.01 && echoDirection !== "none") {
     const spread = (echoSpread ?? 1) * lineHeightPx * 0.88;
     ctx.save();
     ctx.strokeStyle = glowColor || color;
     ctx.lineWidth = Math.max(1.5, strokeWidth || 2);
     const prevAlpha = ctx.globalAlpha;
     for (let e = 1; e <= echoCount; e++) {
-      const fade = Math.max(0.08, 0.52 - e * 0.18);
+      const fade = Math.max(0.14, 0.58 - e * 0.14) * echoAlpha;
       ctx.globalAlpha = prevAlpha * fade;
       ctx.shadowColor = glowColor || color;
       ctx.shadowBlur = Math.max(4, glowIntensity * 0.35);
-      drawTrackedText(ctx, wordText, x, y - e * spread, tracking, "stroke");
-      drawTrackedText(ctx, wordText, x, y + e * spread, tracking, "stroke");
+      if (echoDirection === "up" || echoDirection === "both") {
+        drawTrackedText(ctx, wordText, x, y - e * spread, tracking, "stroke");
+      }
+      if (echoDirection === "down" || echoDirection === "both") {
+        drawTrackedText(ctx, wordText, x, y + e * spread, tracking, "stroke");
+      }
     }
     ctx.globalAlpha = prevAlpha;
     ctx.restore();
@@ -685,7 +749,7 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
     const baseFontSize = Number(typo.fontSize || 96) * scaleGlobal;
     const heroScale = Number(typo.heroScale || 1.45);
     const lineHeightRatio = Number(typo.lineHeight || 1.12);
-    const trackingBase = Number(typo.letterSpacing || 2) * scaleGlobal;
+    const trackingBase = (Number(typo.letterSpacing || 2) + Number(idle.trackingDelta || 0)) * scaleGlobal;
 
     const hasHero = lineObj.words.some((w) => w.isHero);
     const allHero = lineObj.words.every((w) => w.isHero);
@@ -797,30 +861,34 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
     ctx.restore();
   }
 
-  // Solid Neon Repeat Wall (concert wall: 3 neon copies above & below crisp white center)
-  if (layoutMode === "repeat-wall" && lineLayouts.length > 0) {
-    const primaryLine = lineLayouts[0];
-    const wallText = primaryLine.measuredWords.map((mw) => mw.displayText).join(" ");
-    const wallTypo = primaryLine.lineTypo;
-    const wallFontSize = Math.max(...primaryLine.measuredWords.map((mw) => mw.fontSize)) * primaryLine.fitScale;
-    const wallFont = buildCanvasFont(wallTypo.heroFontWeight || 900, wallFontSize, wallTypo.fontFamily, false);
-    const stepY = primaryLine.lineHeightPx * 0.92;
-    const wallColor = effects.repeatWallColor || effects.glowColor || "#ec4899";
-    ctx.save();
-    ctx.font = wallFont;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = wallColor;
-    for (let row = 1; row <= 3; row++) {
-      ctx.globalAlpha = Math.max(0.25, 0.92 - row * 0.12) * (primaryLine.exitAlpha ?? 1);
-      drawTrackedText(ctx, wallText, 0, -row * stepY, primaryLine.trackingBase, "fill");
-      drawTrackedText(ctx, wallText, 0, row * stepY, primaryLine.trackingBase, "fill");
-    }
-    ctx.restore();
-  }
-
   let cursorY = -totalBlockHeight / 2;
   let globalWordIdx = 0;
+
+  // Compute when ALL lines in the slide (or active sequential phrase) have finished entering,
+  // so Echo Outline Stack waits until all lines are in before expanding outward.
+  const isSequentialMode = slideSpec.phraseMode === "sequential";
+  const echoTimingPhrases = isSequentialMode
+    ? phraseEntries.map((e) => e.phrase)
+    : Array.isArray(slideSpec.phrases) && slideSpec.phrases.length > 0
+      ? slideSpec.phrases
+      : phraseEntries.map((e) => e.phrase);
+  let allLinesEnteredAt = 0;
+  for (const ph of echoTimingPhrases) {
+    const phStart = Number(ph?.startTime || 0);
+    const phDur = Math.max(0.2, Number(ph?.duration || 1.2));
+    let phEnd = phStart + phDur;
+    if (Array.isArray(ph?.words) && ph.words.length > 0) {
+      let maxWordEnd = 0;
+      for (const w of ph.words) {
+        const we = Number(w?.endTime || 0);
+        if (we > maxWordEnd) maxWordEnd = we;
+      }
+      if (maxWordEnd > 0) phEnd = Math.max(phEnd, maxWordEnd);
+    }
+    if (phEnd > allLinesEnteredAt) allLinesEnteredAt = phEnd;
+  }
+  const echoRawT = clamp01((timeSec - allLinesEnteredAt) / 0.55);
+  const echoReveal = 1 - Math.pow(1 - echoRawT, 3);
 
   lineLayouts.forEach((line, lIdx) => {
     const typo = line.lineTypo;
@@ -1001,7 +1069,15 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
 
         const useEcho =
           (layoutMode === "echo-stack" || (lineEff.echoCount || 0) > 0) &&
-          (mw.isHero || line.measuredWords.length === 1);
+          echoReveal > 0.01;
+        const echoDirection =
+          lineLayouts.length <= 1
+            ? "both"
+            : lIdx === 0
+              ? "up"
+              : lIdx === lineLayouts.length - 1
+                ? "down"
+                : "none";
         const turbulencePx =
           Number(lineEff.turbulenceAmount || 0) * (ent.turbulenceProgress ?? ent.velocity * 0.7) * scaleGlobal;
         const rawGlow = Number(lineEff.glowIntensity || 0) * scaleGlobal * (mw.isHero ? 1.25 : 0.85);
@@ -1017,8 +1093,10 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
           rgbSplit: Number(lineEff.rgbSplit || 0) * scaleGlobal,
           shadowBlur: Number(lineEff.shadowBlur || 0) * scaleGlobal,
           shadowOpacity: Number(lineEff.shadowOpacity || 0),
-          echoCount: useEcho ? Number(lineEff.echoCount || 2) : 0,
-          echoSpread: ent.echoSpread ?? 1,
+          echoCount: useEcho ? Number(lineEff.echoCount || 3) : 0,
+          echoSpread: echoReveal,
+          echoAlpha: echoReveal,
+          echoDirection,
           lineHeightPx: line.lineHeightPx,
           motionBlur: Number(lineEff.motionBlur || 0),
           velocity: ent.velocity,
@@ -1138,8 +1216,20 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
             rgbSplit: Number(lineEff.rgbSplit || 0) * scaleGlobal,
             shadowBlur: Number(lineEff.shadowBlur || 0) * scaleGlobal,
             shadowOpacity: Number(lineEff.shadowOpacity || 0),
-            echoCount: 0,
-            echoSpread: 1,
+            echoCount:
+              (layoutMode === "echo-stack" || (lineEff.echoCount || 0) > 0) && echoReveal > 0.01
+                ? Number(lineEff.echoCount || 3)
+                : 0,
+            echoSpread: echoReveal,
+            echoAlpha: echoReveal,
+            echoDirection:
+              lineLayouts.length <= 1
+                ? "both"
+                : lIdx === 0
+                  ? "up"
+                  : lIdx === lineLayouts.length - 1
+                    ? "down"
+                    : "none",
             lineHeightPx: line.lineHeightPx,
             motionBlur: Number(lineEff.motionBlur || 0),
             velocity: ent.velocity,
@@ -1212,7 +1302,15 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
 
       const useEcho =
         (layoutMode === "echo-stack" || (lineEff.echoCount || 0) > 0) &&
-        (mw.isHero || line.measuredWords.length === 1);
+        echoReveal > 0.01;
+      const echoDirection =
+        lineLayouts.length <= 1
+          ? "both"
+          : lIdx === 0
+            ? "up"
+            : lIdx === lineLayouts.length - 1
+              ? "down"
+              : "none";
 
       const turbulencePx =
         Number(lineEff.turbulenceAmount || 0) * (ent.turbulenceProgress ?? ent.velocity * 0.7) * scaleGlobal;
@@ -1232,8 +1330,10 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
           ? Math.min(14, Number(lineEff.shadowBlur || 0) * scaleGlobal)
           : Number(lineEff.shadowBlur || 0) * scaleGlobal,
         shadowOpacity: Number(lineEff.shadowOpacity || 0),
-        echoCount: useEcho ? Number(lineEff.echoCount || 2) : 0,
-        echoSpread: ent.echoSpread ?? 1,
+        echoCount: useEcho ? Number(lineEff.echoCount || 3) : 0,
+        echoSpread: echoReveal,
+        echoAlpha: echoReveal,
+        echoDirection,
         lineHeightPx: line.lineHeightPx,
         motionBlur: Number(lineEff.motionBlur || 0),
         velocity: ent.velocity,

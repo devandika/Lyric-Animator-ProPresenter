@@ -223,7 +223,7 @@ export const MOTION_STYLE_PACKS = [
     sectionLayouts: {
       verse: ["stacked-poster", "centered-hero"],
       prechorus: ["stacked-poster", "split-matte"],
-      chorus: ["stacked-poster", "repeat-wall"],
+      chorus: ["stacked-poster", "centered-hero"],
       bridge: ["stacked-poster", "echo-stack"],
       tag: ["stacked-poster"]
     }
@@ -268,7 +268,7 @@ export const MOTION_STYLE_PACKS = [
       turbulenceAmount: 0,
       motionBlur: 0.2,
       sheenIntensity: 0.25,
-      echoCount: 2,
+      echoCount: 3,
       lightRays: 0,
       accentSparks: 0,
       gradientSweep: 0.65,
@@ -727,10 +727,10 @@ export const MOTION_STYLE_PACKS = [
     idle: { type: "slow-push", intensity: 0.4 },
     sectionLayouts: {
       verse: ["stacked-poster", "centered-hero"],
-      prechorus: ["stacked-poster", "repeat-wall"],
-      chorus: ["repeat-wall", "stacked-poster"],
-      bridge: ["repeat-wall"],
-      tag: ["repeat-wall"]
+      prechorus: ["stacked-poster", "centered-hero"],
+      chorus: ["stacked-poster", "echo-stack"],
+      bridge: ["stacked-poster"],
+      tag: ["centered-hero"]
     }
   },
   {
