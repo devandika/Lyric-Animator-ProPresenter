@@ -34,6 +34,7 @@ export function CountdownOverlay({
   const [isFinished, setIsFinished] = useState(false);
   const [customTextDismissed, setCustomTextDismissed] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [snapGuide, setSnapGuide] = useState({ snapX: false, snapY: false });
   const [isResizing, setIsResizing] = useState(false);
   const dragStartRef = useRef(null);
   const countdownBoxRef = useRef(null);
@@ -216,6 +217,10 @@ export function CountdownOverlay({
     e.stopPropagation();
 
     setIsDragging(true);
+    setSnapGuide({
+      snapX: Math.abs(xPercent - 50) < 0.1,
+      snapY: Math.abs(yPercent - 50) < 0.1
+    });
     dragStartRef.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -238,15 +243,20 @@ export function CountdownOverlay({
       let nextX = Math.round((dragStartRef.current.initX + deltaPercentX) * 10) / 10;
       let nextY = Math.round((dragStartRef.current.initY + deltaPercentY) * 10) / 10;
 
-      // Snapping to horizontal center (50%)
-      if (Math.abs(nextX - 50) < 1.5) nextX = 50;
+      // Snapping to horizontal & vertical center (50%)
+      const snapX = Math.abs(nextX - 50) < 1.5;
+      const snapY = Math.abs(nextY - 50) < 1.5;
+      if (snapX) nextX = 50;
+      if (snapY) nextY = 50;
       // Snapping to vertical bounds
-      if (Math.abs(nextY - 8) < 1.5) nextY = 8;
-      if (Math.abs(nextY - 85) < 1.5) nextY = 85;
+      if (!snapY && Math.abs(nextY - 8) < 1.5) nextY = 8;
+      if (!snapY && Math.abs(nextY - 85) < 1.5) nextY = 85;
 
       // Strictly clamp within boundaries so countdown never leaves screen
       nextX = Math.max(minX, Math.min(maxX, nextX));
       nextY = Math.max(minY, Math.min(maxY, nextY));
+
+      setSnapGuide({ snapX: snapX && nextX === 50, snapY: snapY && nextY === 50 });
 
       if (onPositionChange) {
         onPositionChange({ x: nextX, y: nextY });
@@ -255,6 +265,7 @@ export function CountdownOverlay({
 
     const handleMouseUp = () => {
       setIsDragging(false);
+      setSnapGuide({ snapX: false, snapY: false });
       dragStartRef.current = null;
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
@@ -289,8 +300,8 @@ export function CountdownOverlay({
     };
   }, [isInteractive, numberFontSize, maxAllowedFontSize, onFontSizeChange]);
 
-  // On-Screen Font Size Adjustment via Drag Corner Handle (Bounded to prevent screen overflow)
-  const handleResizeMouseDown = (e) => {
+  // On-Screen Font Size Adjustment via Drag Corner Handle (All 4 corners, bounded to prevent screen overflow)
+  const handleResizeMouseDown = (e, corner = "se") => {
     if (!isInteractive || e.button !== 0 || !onFontSizeChange) return;
     e.preventDefault();
     e.stopPropagation();
@@ -301,10 +312,12 @@ export function CountdownOverlay({
     const startSize = numberFontSize;
     const stageRect = countdownBoxRef.current?.parentElement?.getBoundingClientRect();
     const scale = stageRect?.width ? stageRect.width / canvasWidth : 1;
+    const signX = corner.includes("w") ? -1 : 1;
+    const signY = corner.includes("n") ? -1 : 1;
 
     const handleMouseMove = (moveEvent) => {
-      const deltaX = moveEvent.clientX - startX;
-      const deltaY = moveEvent.clientY - startY;
+      const deltaX = (moveEvent.clientX - startX) * signX;
+      const deltaY = (moveEvent.clientY - startY) * signY;
       const effectiveDelta = ((deltaX + deltaY) / 2) / Math.max(0.1, scale);
       const targetSize = Math.round(startSize + effectiveDelta * 0.4);
       const nextSize = Math.max(12, Math.min(maxAllowedFontSize, targetSize));
@@ -400,6 +413,10 @@ export function CountdownOverlay({
         )}
       </AnimatePresence>
 
+      {/* Center Snap Guides while dragging in Interactive Preview */}
+      {isInteractive && isDragging && snapGuide.snapX && <div className="countdown-snap-guide-x" />}
+      {isInteractive && isDragging && snapGuide.snapY && <div className="countdown-snap-guide-y" />}
+
       {/* 2. Pure Countdown (Hanya Angka Murni, Tanpa Kotak & Tanpa Tulisan Geser) dengan Fade Smooth */}
       <AnimatePresence>
         {showCountdown && !hideCountdown && (
@@ -432,59 +449,20 @@ export function CountdownOverlay({
                 : undefined
             }
           >
-            {/* Floating on-hover toolbar in interactive preview */}
-            {isInteractive && (
-              <div
-                className="countdown-interactive-toolbar"
-                onMouseDown={(e) => e.stopPropagation()}
-              >
-                <button
-                  type="button"
-                  className="btn-size-mini"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onFontSizeChange?.(Math.max(1, numberFontSize - (e.shiftKey ? 10 : 2)));
-                  }}
-                  title="Perkecil font (-2px, Shift: -10px)"
-                  aria-label="Perkecil font countdown"
-                >
-                  –
-                </button>
-                <span className="size-badge-text" title="Ukuran Font">{numberFontSize}px</span>
-                <button
-                  type="button"
-                  className="btn-size-mini"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onFontSizeChange?.(numberFontSize + (e.shiftKey ? 10 : 2));
-                  }}
-                  title="Perbesar font (+2px, Shift: +10px)"
-                  aria-label="Perbesar font countdown"
-                >
-                  +
-                </button>
-              </div>
-            )}
-
             <div className={`countdown-digits ${isFinished && config?.finishAction === "hold" ? "blinking-hold" : ""}`}>
               <span className="digits-val">{timeString}</span>
             </div>
 
-            {/* Resize Corner Handle in interactive preview */}
-            {isInteractive && (
-              <div
-                className="countdown-resize-corner"
-                onMouseDown={handleResizeMouseDown}
-                title="Tarik untuk memperbesar / memperkecil ukuran countdown"
-              >
-                <svg width="22" height="22" viewBox="0 0 16 16" fill="currentColor">
-                  <path
-                    d="M14 14H10V12H12V10H14V14ZM14 6H12V8H14V6ZM6 14H8V12H6V14ZM14 2H12V4H14V2ZM2 14H4V12H2V14Z"
-                    opacity="0.85"
-                  />
-                </svg>
-              </div>
-            )}
+            {/* 4 Resize Corner Handles in interactive preview */}
+            {isInteractive &&
+              ["nw", "ne", "sw", "se"].map((corner) => (
+                <div
+                  key={corner}
+                  className={`countdown-resize-corner corner-${corner}`}
+                  onMouseDown={(e) => handleResizeMouseDown(e, corner)}
+                  title="Tarik untuk memperbesar / memperkecil ukuran countdown"
+                />
+              ))}
           </motion.div>
         )}
       </AnimatePresence>

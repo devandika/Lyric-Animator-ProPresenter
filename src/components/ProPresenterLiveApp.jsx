@@ -1634,45 +1634,54 @@ export function ProPresenterLiveApp() {
         className="pro-header"
         style={showMotionStudio ? { display: "none" } : undefined}
       >
-        <div className="pro-header-brand">
-          <img
-            src={appIconUrl}
-            alt="ProPresenter Lyric Animator"
-            className="pro-logo-icon"
-          />
-          <div className="pro-header-brand-text">
-            <h1 className="pro-title">ProPresenter Lyric Animator</h1>
-            <p className="pro-subtitle">
-              Sinkronisasi Otomatis Theme, Media &amp; Animasi Teks &bull; by Devan Andika Wiratama
-            </p>
+        <div className="pro-header-left">
+          <div className="pro-header-brand">
+            <img
+              src={appIconUrl}
+              alt="ProPresenter Lyric Animator"
+              className="pro-logo-icon"
+            />
           </div>
-        </div>
 
-        <div className="pro-header-actions">
-          <div className={`pro-status-indicator ${connStatus.connected ? "connected" : "disconnected"}`} title={connStatus.message || (connStatus.connected ? "Terhubung" : "Terputus")}>
+          <div
+            className={`pro-status-indicator ${connStatus.connected ? "connected" : "disconnected"}`}
+            title={connStatus.message || (connStatus.connected ? "Terhubung" : "Terputus")}
+          >
             <span className="status-dot" />
-            <span className="status-text">{connStatus.message || (connStatus.connected ? "Terhubung" : "Terputus")}</span>
+            <span className="status-text">
+              {connStatus.message || (connStatus.connected ? "Terhubung" : "Terputus")}
+            </span>
           </div>
 
-          <button className="btn-secondary" onClick={handleReconnect} title="Hubungkan Ulang ke ProPresenter">
+          <button
+            className="btn-secondary"
+            onClick={handleReconnect}
+            title="Hubungkan Ulang ke ProPresenter"
+          >
             <span>↻</span>
             <span className="btn-reconnect-text"> Reconnect</span>
           </button>
+        </div>
 
+        <div className="pro-header-spacer" aria-hidden="true" />
+
+        <div className="pro-header-actions">
+          {/* Isolated Motion Lyric Studio Mode Toggle */}
           <button
             type="button"
-            className={`btn-secondary btn-settings-nav ${showSettings ? "active" : ""}`}
-            onClick={() => setShowSettings(true)}
-            disabled={showSettings}
-            title={
-              showSettings
-                ? "Sedang berada di halaman Pengaturan"
-                : "Buka Pengaturan Shortcut & Tombol Cepat"
-            }
+            className={`btn-guide-nav ${showMotionStudio ? "active" : ""}`}
+            onClick={() => {
+              setShowSettings(false);
+              setShowMotionStudio((prev) => !prev);
+            }}
+            title="Masuk ke Motion Lyric Studio (Editor Mini-AE, Auto-Generate, Render WebM/MOV Alpha)"
           >
-            <span>⚙️</span>
-            <span className="btn-settings-nav-text"> Pengaturan</span>
+            <span className="guide-btn-text">
+              {showMotionStudio ? "Kembali Live" : "Motion Studio"}
+            </span>
           </button>
+
+          <span className="pro-header-divider" aria-hidden="true" />
 
           {/* Direct Windows Display Selector + ProPresenter-style Round Live Toggle */}
           <div className="screen-select-wrap">
@@ -1741,33 +1750,7 @@ export function ProPresenterLiveApp() {
             </button>
           </div>
 
-          {/* Isolated Motion Lyric Studio Mode Toggle (Same Window) & Live Toggle */}
-          <button
-            type="button"
-            className={`btn-guide-nav ${showMotionStudio ? "active" : ""}`}
-            onClick={() => {
-              setShowSettings(false);
-              setShowMotionStudio((prev) => !prev);
-            }}
-            title="Masuk ke Motion Lyric Studio (Editor Mini-AE, Auto-Generate, Render WebM/MOV Alpha)"
-          >
-            <span className="guide-icon">🎬</span>
-            <span className="guide-btn-text">
-              {showMotionStudio ? "Kembali Live" : "Motion Studio"}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className={`btn-remote-status ${motionLyricEnabled ? "connected" : ""}`}
-            onClick={toggleMotionLyricEnabled}
-            title="Aktifkan/Matikan pemutaran otomatis Motion Lyric terdaftar saat klik slide ProPresenter"
-          >
-            <span className="remote-status-dot" />
-            <span className="remote-btn-text">
-              Motion: {motionLyricEnabled ? "ON" : "OFF"}
-            </span>
-          </button>
+          <span className="pro-header-divider" aria-hidden="true" />
 
           {/* Smartphone Web Remote Control Button */}
           <button
@@ -1780,8 +1763,6 @@ export function ProPresenterLiveApp() {
                 : "Kontrol lewat HP — Klik untuk scan QR Code"
             }
           >
-            <span className="remote-status-dot" />
-            <span className="remote-icon">📱</span>
             <span className="remote-btn-text">
               {remoteClientCount > 0 ? "Terhubung HP" : "Kontrol HP"}
             </span>
@@ -1790,17 +1771,29 @@ export function ProPresenterLiveApp() {
             )}
           </button>
 
-          {/* User Guide Modal Button (Sebelah Kanan Kontrol HP) */}
+          <button
+            type="button"
+            className={`btn-secondary btn-settings-nav ${showSettings ? "active" : ""}`}
+            onClick={() => setShowSettings(true)}
+            disabled={showSettings}
+            title={
+              showSettings
+                ? "Sedang berada di halaman Pengaturan"
+                : "Buka Pengaturan Shortcut & Tombol Cepat"
+            }
+          >
+            <span className="btn-settings-nav-text">Pengaturan</span>
+          </button>
+
+          {/* User Guide Modal Button */}
           <button
             type="button"
             className="btn-guide-nav"
             onClick={() => setShowGuideModal(true)}
             title="Buka Buku Panduan Pengguna Lengkap & Referensi Shortcut"
           >
-            <span className="guide-icon">📖</span>
             <span className="guide-btn-text">Panduan</span>
           </button>
-
         </div>
       </header>
 
@@ -2202,6 +2195,16 @@ export function ProPresenterLiveApp() {
                 <div className="preview-tools">
                   <button
                     type="button"
+                    className={`btn-anim-toggle ${motionLyricEnabled ? "on" : "off"}`}
+                    onClick={toggleMotionLyricEnabled}
+                    title="Aktifkan/Matikan pemutaran otomatis Motion Lyric terdaftar saat klik slide ProPresenter"
+                    aria-pressed={Boolean(motionLyricEnabled)}
+                  >
+                    Motion
+                  </button>
+
+                  <button
+                    type="button"
                     className={`btn-anim-toggle ${config.countdownOverlay?.countdownEnabled ? "on" : "off"}`}
                     onClick={handleToggleCountdownOverlay}
                     title={
@@ -2211,7 +2214,7 @@ export function ProPresenterLiveApp() {
                     }
                     aria-pressed={Boolean(config.countdownOverlay?.countdownEnabled)}
                   >
-                    ⏱ {config.countdownOverlay?.countdownEnabled && countdownRuntime?.isRunning
+                    {config.countdownOverlay?.countdownEnabled && countdownRuntime?.isRunning
                       ? formatCountdownTime(countdownRuntime.remainingSeconds)
                       : "Countdown"}
                   </button>
@@ -2227,7 +2230,7 @@ export function ProPresenterLiveApp() {
                     }
                     aria-pressed={Boolean(config.countdownOverlay?.tickerEnabled)}
                   >
-                    💬 Ticker
+                    Ticker
                   </button>
 
                   <button

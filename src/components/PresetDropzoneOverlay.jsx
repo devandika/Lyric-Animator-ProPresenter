@@ -5,15 +5,18 @@ export function PresetDropzoneOverlay({ onPresetImported, disabled = false }) {
   const [isDragging, setIsDragging] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const dragCounterRef = useRef(0);
-  const toastTimeoutRef = useRef(null);
 
   const showToast = (text, isError = false) => {
-    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
-    setToastMessage({ text, isError });
-    toastTimeoutRef.current = setTimeout(() => {
-      setToastMessage(null);
-    }, 4500);
+    setToastMessage({ text, isError, id: Date.now() });
   };
+
+  useEffect(() => {
+    if (!toastMessage) return undefined;
+    const timer = setTimeout(() => {
+      setToastMessage(null);
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [toastMessage]);
 
   useEffect(() => {
     if (disabled) {
@@ -140,7 +143,6 @@ export function PresetDropzoneOverlay({ onPresetImported, disabled = false }) {
       window.removeEventListener("dragleave", handleDragLeave);
       window.removeEventListener("dragover", handleDragOver);
       window.removeEventListener("drop", handleDrop);
-      if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     };
   }, [onPresetImported, disabled]);
 

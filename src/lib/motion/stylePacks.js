@@ -163,7 +163,7 @@ export const MOTION_STYLE_PACKS = [
       shadowBlur: 18,
       shadowOpacity: 0.65
     },
-    idle: { type: "beat-pulse", intensity: 0.55 },
+    idle: { type: "slow-push", intensity: 0.42 },
     sectionLayouts: {
       verse: ["centered-hero", "editorial-left"],
       prechorus: ["split-matte", "stacked-poster"],
@@ -275,7 +275,7 @@ export const MOTION_STYLE_PACKS = [
       shadowBlur: 24,
       shadowOpacity: 0.45
     },
-    idle: { type: "beat-pulse", intensity: 0.4 },
+    idle: { type: "slow-push", intensity: 0.35 },
     sectionLayouts: {
       verse: ["centered-hero", "inline-contrast"],
       prechorus: ["echo-stack", "centered-hero"],
@@ -325,7 +325,7 @@ export const MOTION_STYLE_PACKS = [
       motionBlur: 0,
       sheenIntensity: 0.18,
       echoCount: 0,
-      lightRays: 0.25,
+      lightRays: 0,
       accentSparks: 0,
       gradientSweep: 0,
       shadowBlur: 18,
@@ -605,7 +605,7 @@ export const MOTION_STYLE_PACKS = [
       motionBlur: 0.3,
       sheenIntensity: 0.45,
       echoCount: 0,
-      lightRays: 0.25,
+      lightRays: 0,
       accentSparks: 0,
       gradientSweep: 0,
       shadowBlur: 20,
@@ -661,7 +661,7 @@ export const MOTION_STYLE_PACKS = [
       motionBlur: 0,
       sheenIntensity: 0,
       echoCount: 0,
-      lightRays: 0.8,
+      lightRays: 0,
       accentSparks: 0,
       gradientSweep: 0,
       shadowBlur: 18,
@@ -724,7 +724,7 @@ export const MOTION_STYLE_PACKS = [
       shadowBlur: 16,
       shadowOpacity: 0.65
     },
-    idle: { type: "beat-pulse", intensity: 0.5 },
+    idle: { type: "slow-push", intensity: 0.4 },
     sectionLayouts: {
       verse: ["stacked-poster", "centered-hero"],
       prechorus: ["stacked-poster", "repeat-wall"],
@@ -774,13 +774,13 @@ export const MOTION_STYLE_PACKS = [
       motionBlur: 0.25,
       sheenIntensity: 0.4,
       echoCount: 0,
-      lightRays: 0.45,
+      lightRays: 0,
       accentSparks: 0,
       gradientSweep: 0.55,
       shadowBlur: 20,
       shadowOpacity: 0.55
     },
-    idle: { type: "beat-pulse", intensity: 0.45 },
+    idle: { type: "slow-push", intensity: 0.38 },
     sectionLayouts: {
       verse: ["centered-hero", "inline-contrast"],
       prechorus: ["centered-hero", "split-matte"],
@@ -892,7 +892,7 @@ export const MOTION_STYLE_PACKS = [
       shadowBlur: 18,
       shadowOpacity: 0.6
     },
-    idle: { type: "beat-pulse", intensity: 0.45 },
+    idle: { type: "slow-push", intensity: 0.38 },
     sectionLayouts: {
       verse: ["centered-hero", "playful-tilt"],
       prechorus: ["centered-hero", "split-matte"],

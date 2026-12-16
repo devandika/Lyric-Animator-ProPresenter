@@ -272,7 +272,103 @@ export function MotionStudioView({ onBack = null } = {}) {
   const [applySelectedIndices, setApplySelectedIndices] = useState([]);
   const exportMenuRef = useRef(null);
   const exportDropdownRef = useRef(null);
+  const leftPanelRef = useRef(null);
+  const centerPaneRef = useRef(null);
+  const songListRef = useRef(null);
   const slideListRef = useRef(null);
+  const [bottomDockHeight, setBottomDockHeight] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem("ms_bottom_dock_height"));
+      return Number.isFinite(saved) && saved > 0 ? Math.max(256, saved) : 262;
+    } catch {
+      return 262;
+    }
+  });
+  const [isResizingBottomDock, setIsResizingBottomDock] = useState(false);
+
+  function handleBottomDockResizeStart(e) {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startHeight = bottomDockHeight;
+    const paneHeight = centerPaneRef.current?.clientHeight || 700;
+    const minHeight = 256;
+    const maxHeight = Math.max(minHeight, paneHeight - 210);
+    setIsResizingBottomDock(true);
+
+    let latestHeight = startHeight;
+    const onMove = (ev) => {
+      latestHeight = Math.round(Math.min(maxHeight, Math.max(minHeight, startHeight - (ev.clientY - startY))));
+      setBottomDockHeight(latestHeight);
+    };
+    const onUp = () => {
+      setIsResizingBottomDock(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      try {
+        localStorage.setItem("ms_bottom_dock_height", String(latestHeight));
+      } catch {
+        // ignore storage errors
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function handleBottomDockResizeReset() {
+    setBottomDockHeight(262);
+    try {
+      localStorage.removeItem("ms_bottom_dock_height");
+    } catch {
+      // ignore storage errors
+    }
+  }
+  const [songListHeight, setSongListHeight] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem("ms_song_list_height"));
+      return Number.isFinite(saved) && saved >= 74 ? saved : 220;
+    } catch {
+      return 220;
+    }
+  });
+  const [isResizingSongList, setIsResizingSongList] = useState(false);
+
+  function handleSongListResizeStart(e) {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startHeight = songListHeight;
+    const panelHeight = leftPanelRef.current?.clientHeight || 600;
+    const activeCard = songListRef.current?.querySelector(".ms-song-card.active") || songListRef.current?.querySelector(".ms-song-card");
+    const minHeight = Math.max(74, (activeCard?.offsetHeight || 54) + 20);
+    const maxHeight = Math.max(120, panelHeight - 220);
+    setIsResizingSongList(true);
+
+    let latestHeight = startHeight;
+    const onMove = (ev) => {
+      latestHeight = Math.round(Math.min(maxHeight, Math.max(minHeight, startHeight + (ev.clientY - startY))));
+      setSongListHeight(latestHeight);
+    };
+    const onUp = () => {
+      setIsResizingSongList(false);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      try {
+        localStorage.setItem("ms_song_list_height", String(latestHeight));
+      } catch {
+        // ignore storage errors
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function handleSongListResizeReset() {
+    setSongListHeight(220);
+    try {
+      localStorage.removeItem("ms_song_list_height");
+    } catch {
+      // ignore storage errors
+    }
+  }
   const applyMenuRef = useRef(null);
   const applyDropdownRef = useRef(null);
   const [pxPerSec, setPxPerSec] = useState(140); // Timeline zoom scale (minPxPerSec..360 px/sec)
@@ -865,7 +961,7 @@ export function MotionStudioView({ onBack = null } = {}) {
       e.preventDefault();
       e.stopPropagation();
       if (tag === "button" || tag === "select") {
-        try { e.target.blur(); } catch (_) {}
+        try { e.target.blur(); } catch (_) { }
       }
 
       if (fullAudioPlayingRef.current) {
@@ -887,6 +983,19 @@ export function MotionStudioView({ onBack = null } = {}) {
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, []);
+
+  // Keep the currently edited song visible in the song list when resizing or switching songs
+  useEffect(() => {
+    const container = songListRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector(".ms-song-card.active");
+    if (!activeEl) return;
+    const cRect = container.getBoundingClientRect();
+    const elRect = activeEl.getBoundingClientRect();
+    if (elRect.top < cRect.top + 8 || elRect.bottom > cRect.bottom - 8) {
+      container.scrollTop += elRect.top - cRect.top - 10;
+    }
+  }, [activeSongId, songListHeight, songs.length]);
 
   // Auto-scroll left slide list so the active slide stays visible when navigating with Up/Down or audio pins
   useEffect(() => {
@@ -1011,7 +1120,7 @@ export function MotionStudioView({ onBack = null } = {}) {
       if (e.key === "Escape") {
         setSelectedPhraseIdx(null);
         if (tag === "button" || tag === "select" || tag === "input") {
-          try { e.target.blur(); } catch (_) {}
+          try { e.target.blur(); } catch (_) { }
         }
         return;
       }
@@ -1987,14 +2096,14 @@ export function MotionStudioView({ onBack = null } = {}) {
         phrases: (s.phrases || []).map((ph) =>
           ph.independent && ph.styleOverride
             ? {
-                ...ph,
-                styleOverride: {
-                  ...ph.styleOverride,
-                  entranceType: rolled.animation.entranceType,
-                  easing: rolled.animation.easing,
-                  unit: rolled.animation.unit
-                }
+              ...ph,
+              styleOverride: {
+                ...ph.styleOverride,
+                entranceType: rolled.animation.entranceType,
+                easing: rolled.animation.easing,
+                unit: rolled.animation.unit
               }
+            }
             : ph
         )
       };
@@ -2017,14 +2126,14 @@ export function MotionStudioView({ onBack = null } = {}) {
         phrases: (s.phrases || []).map((ph) =>
           ph.independent && ph.styleOverride
             ? {
-                ...ph,
-                styleOverride: {
-                  ...ph.styleOverride,
-                  entranceType: rolled.animation.entranceType,
-                  easing: rolled.animation.easing,
-                  unit: rolled.animation.unit
-                }
+              ...ph,
+              styleOverride: {
+                ...ph.styleOverride,
+                entranceType: rolled.animation.entranceType,
+                easing: rolled.animation.easing,
+                unit: rolled.animation.unit
               }
+            }
             : ph
         ),
         renderState: {
@@ -2546,14 +2655,61 @@ export function MotionStudioView({ onBack = null } = {}) {
     e.preventDefault();
     e.stopPropagation();
     setIsDraggingAudio(false);
-    const file = e.dataTransfer?.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length === 0) return;
+
+    // 1. Support dragging & dropping .lyricpack (or motion-pack .json) files directly into Motion Studio
+    const packFiles = files.filter((f) => {
+      const n = String(f.name || "").toLowerCase();
+      return n.endsWith(".lyricpack") || n.endsWith(".json");
+    });
+
+    if (packFiles.length > 0) {
+      if (!api?.importPackJson) {
+        notify("Import paket lagu (.lyricpack) hanya tersedia di aplikasi desktop.");
+        return;
+      }
+      let totalSongs = 0;
+      let totalSlides = 0;
+      let firstImportedId = null;
+      for (const pf of packFiles) {
+        try {
+          const text = await pf.text();
+          const res = await api.importPackJson(text);
+          if (res?.ok) {
+            totalSongs += res.importedCount || 0;
+            totalSlides += res.totalSlides || 0;
+            if (!firstImportedId && res.songs?.[0]?.songId) {
+              firstImportedId = res.songs[0].songId;
+            }
+          } else {
+            notify(`Gagal meng-import "${pf.name}": ${res?.error || "Format .lyricpack tidak valid."}`);
+          }
+        } catch (err) {
+          notify(`Gagal membaca "${pf.name}": ${err?.message || "File tidak dapat dibaca."}`);
+        }
+      }
+      if (totalSongs > 0) {
+        const list = await api.listSongs();
+        setSongs(Array.isArray(list) ? list : []);
+        if (firstImportedId) {
+          setActiveSongId(firstImportedId);
+          setActiveSlideIdx(0);
+          seekTo(0);
+        }
+        notify(`📥 Berhasil import ${totalSongs} lagu (${totalSlides} slide) dari .lyricpack!`);
+      }
+      return;
+    }
+
+    // 2. Otherwise handle audio/video drop for Whisper & BPM sync
+    const file = files[0];
     const name = String(file.name || "").toLowerCase();
     const mime = String(file.type || "").toLowerCase();
     const isSupportedExt = /\.(mp3|m4a|wav|flac|ogg|aac|opus|wma|aiff|aif|alac|amr|mka|weba|mp4|mov|mkv|webm|m4v)$/.test(name);
     const isSupportedMime = mime.startsWith("audio/") || mime.startsWith("video/");
     if (!isSupportedExt && !isSupportedMime) {
-      notify("Format file tidak didukung. Seret file audio/video (MP3, M4A, WAV, FLAC, OGG, AAC, OPUS, WMA, MP4, dll.).");
+      notify("Format file tidak didukung. Seret file .lyricpack atau audio/video (MP3, M4A, WAV, FLAC, MP4, dll.).");
       return;
     }
     if (!activeSong) {
@@ -2726,7 +2882,7 @@ export function MotionStudioView({ onBack = null } = {}) {
         <div className="ms-topbar-left">
           {onBack && (
             <button className="ms-btn ms-btn-sm ms-btn-live-back" onClick={onBack} title="Kembali ke mode Live Operator">
-              ← Live
+              ← LIVE
             </button>
           )}
           <div className="ms-brand">
@@ -2760,25 +2916,18 @@ export function MotionStudioView({ onBack = null } = {}) {
           {activeSong && (
             <>
               <button
-                className="ms-btn ms-btn-sm"
+                className="ms-btn ms-btn-sm ms-btn-ghost"
                 onClick={handleRerollSong}
                 disabled={renderBusy}
                 title="Acak ulang gaya & animasi seluruh slide di lagu ini"
               >
                 Re-roll Semua Animasi & Efek
               </button>
-              <button
-                className="ms-btn ms-btn-sm ms-btn-primary"
-                onClick={() => handleRenderSlides({ onlyCurrent: false, includeMov: false })}
-                disabled={renderBusy}
-                title="Simpan lagu ke cache live (.webm) agar pemutaran di layar jemaat ekstra enteng & tersimpan permanen"
-              >
-                Simpan Lagu
-              </button>
+              <span className="ms-toolbar-divider" aria-hidden="true" />
               <div className="ms-export-menu-wrap" ref={exportMenuRef}>
                 <button
                   type="button"
-                  className={`ms-btn ms-btn-sm ${showExportMenu ? "active" : ""}`}
+                  className={`ms-btn ms-btn-sm ms-btn-ghost ${showExportMenu ? "active" : ""}`}
                   onClick={() => setShowExportMenu((v) => !v)}
                   disabled={renderBusy}
                   title="Export paket lagu (.lyricpack) atau render video .MOV Alpha"
@@ -2878,6 +3027,25 @@ export function MotionStudioView({ onBack = null } = {}) {
                     document.body
                   )}
               </div>
+              <span className="ms-toolbar-divider" aria-hidden="true" />
+              <button
+                className="ms-btn ms-btn-sm ms-btn-primary"
+                onClick={() => handleRenderSlides({ onlyCurrent: false, includeMov: false })}
+                disabled={renderBusy}
+                title="Simpan lagu ke cache live (.webm) agar pemutaran di layar jemaat ekstra enteng & tersimpan permanen"
+              >
+                <span>Simpan Lagu</span>
+                {(() => {
+                  const staleCount = (activeSong?.slides || []).filter(
+                    (s) => (s.renderState?.status || "draft") === "stale"
+                  ).length;
+                  return staleCount > 0 ? (
+                    <span className="ms-save-pending-badge" aria-label={`${staleCount} slide perlu disimpan ulang`}>
+                      {staleCount}
+                    </span>
+                  ) : null;
+                })()}
+              </button>
               {renderBusy && (
                 <button
                   className="ms-btn ms-btn-sm ms-btn-danger"
@@ -2894,7 +3062,7 @@ export function MotionStudioView({ onBack = null } = {}) {
       {/* Main 3-Column Mini-AE Workspace */}
       <div className="ms-workspace">
         {/* LEFT: Songs & Slides */}
-        <aside className="ms-panel ms-panel-left">
+        <aside className="ms-panel ms-panel-left" ref={leftPanelRef}>
           <div className="ms-panel-header">
             <span>Lagu Terdaftar ({songs.length})</span>
           </div>
@@ -2925,7 +3093,7 @@ export function MotionStudioView({ onBack = null } = {}) {
               Demo
             </button>
           </div>
-          <div className="ms-scroll" style={{ maxHeight: "34%", borderBottom: "1px solid rgba(148,163,184,0.12)" }}>
+          <div className="ms-scroll" ref={songListRef} style={{ flex: "0 0 auto", height: `${songListHeight}px` }}>
             {songs.length === 0 ? (
               <div style={{ fontSize: 12, color: "#64748b", padding: 8 }}>
                 Belum ada lagu terdaftar. Klik <b>Daftarkan Lagu dari ProPresenter</b> atau <b>Lagu Demo</b>.
@@ -2969,6 +3137,16 @@ export function MotionStudioView({ onBack = null } = {}) {
               ))
             )}
           </div>
+
+          <div
+            className={`ms-split-handle ${isResizingSongList ? "dragging" : ""}`}
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Atur tinggi daftar lagu dan slide"
+            title="Geser atas/bawah untuk atur tinggi · Klik ganda untuk reset"
+            onPointerDown={handleSongListResizeStart}
+            onDoubleClick={handleSongListResizeReset}
+          />
 
           <div className="ms-panel-header">
             <span>Slide Lagu ({activeSong?.slides?.length || 0})</span>
@@ -3059,7 +3237,7 @@ export function MotionStudioView({ onBack = null } = {}) {
         </aside>
 
         {/* CENTER: Preview Controls Above + 16:9 Canvas Stage + Transport + AE Timeline */}
-        <main className="ms-center">
+        <main className="ms-center" ref={centerPaneRef}>
           {/* Controls ABOVE the Preview Box (Tampilan, Mode, Tap BPM, Re-roll, Render Slide) */}
           <div className="ms-preview-topbar">
             <div className="ms-transport-group">
@@ -3111,7 +3289,7 @@ export function MotionStudioView({ onBack = null } = {}) {
                 <button
                   key={`undo-${historyFlash.type === "undo" ? historyFlash.seq : 0}`}
                   type="button"
-                  className={`ms-btn ms-btn-sm ms-btn-history ${historyFlash.type === "undo" ? "ms-history-flash" : ""}`}
+                  className={`ms-btn ms-btn-sm ms-btn-ghost ms-btn-history ${historyFlash.type === "undo" ? "ms-history-flash" : ""}`}
                   onClick={handleUndo}
                   disabled={historyCounts.undo === 0}
                   title="Undo (Ctrl+Z)"
@@ -3125,7 +3303,7 @@ export function MotionStudioView({ onBack = null } = {}) {
                 <button
                   key={`redo-${historyFlash.type === "redo" ? historyFlash.seq : 0}`}
                   type="button"
-                  className={`ms-btn ms-btn-sm ms-btn-history ${historyFlash.type === "redo" ? "ms-history-flash" : ""}`}
+                  className={`ms-btn ms-btn-sm ms-btn-ghost ms-btn-history ${historyFlash.type === "redo" ? "ms-history-flash" : ""}`}
                   onClick={handleRedo}
                   disabled={historyCounts.redo === 0}
                   title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
@@ -3136,22 +3314,24 @@ export function MotionStudioView({ onBack = null } = {}) {
                     <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
                   </svg>
                 </button>
+                <span className="ms-toolbar-divider" aria-hidden="true" />
                 <button
-                  className="ms-btn ms-btn-sm"
+                  className="ms-btn ms-btn-sm ms-btn-ghost"
                   onClick={handleResetSlide}
                   title="Kembalikan posisi, font, warna, efek, dan timing slide ini ke setelan awal"
                 >
                   ↺ Reset
                 </button>
                 <button
-                  className="ms-btn ms-btn-sm"
+                  className="ms-btn ms-btn-sm ms-btn-ghost"
                   onClick={handleRerollSlide}
                   title="Acak ulang gaya & animasi untuk slide aktif ini saja"
                 >
                   Re-roll Slide
                 </button>
+                <span className="ms-toolbar-divider" aria-hidden="true" />
                 <button
-                  className="ms-btn ms-btn-sm"
+                  className="ms-btn ms-btn-sm ms-btn-ghost"
                   disabled={renderBusy}
                   onClick={() => handleRenderSlides({ onlyCurrent: true, includeMov: false })}
                   title="Simpan cache live (.webm) untuk slide aktif ini saja (cepat, tanpa .MOV)"
@@ -3163,8 +3343,9 @@ export function MotionStudioView({ onBack = null } = {}) {
           </div>
 
           <div className="ms-stage-wrap">
-            <div
-              className={`ms-canvas-frame ms-bg-${previewBg} ${canvasGuide.active ? "dragging" : ""}`}
+            <div className="ms-stage-fit">
+              <div
+                className={`ms-canvas-frame ms-bg-${previewBg} ${canvasGuide.active ? "dragging" : ""}`}
               onPointerDown={handleCanvasPointerDown}
               onDoubleClick={handleResetPosition}
               title="Geser (drag) untuk memindahkan posisi teks · Klik ganda untuk reset ke tengah"
@@ -3250,6 +3431,7 @@ export function MotionStudioView({ onBack = null } = {}) {
               })()}
               {canvasGuide.active && canvasGuide.snapX && <div className="ms-snap-guide-x" />}
               {canvasGuide.active && canvasGuide.snapY && <div className="ms-snap-guide-y" />}
+              </div>
             </div>
             {renderProgress && (
               <div style={{ width: "100%", maxWidth: 960, marginTop: 10 }}>
@@ -3265,6 +3447,17 @@ export function MotionStudioView({ onBack = null } = {}) {
           </div>
 
           {/* Playback Transport Bar */}
+          <div
+            className={`ms-split-handle ${isResizingBottomDock ? "dragging" : ""}`}
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Atur tinggi preview dan timeline"
+            title="Geser atas/bawah untuk atur tinggi preview & timeline · Klik ganda untuk reset"
+            onPointerDown={handleBottomDockResizeStart}
+            onDoubleClick={handleBottomDockResizeReset}
+          />
+
+          <div className="ms-bottom-dock" style={{ height: `${bottomDockHeight}px` }}>
           <div className="ms-transport">
             <div className="ms-transport-group">
               <button
@@ -3744,6 +3937,7 @@ export function MotionStudioView({ onBack = null } = {}) {
               })()}
             </div>
           </section>
+          </div>
         </main>
 
         {/* RIGHT: Property Inspector */}
@@ -4415,8 +4609,8 @@ export function MotionStudioView({ onBack = null } = {}) {
       {isDraggingAudio && (
         <div className="ms-audio-dropzone">
           <div className="ms-audio-dropzone-box">
-            🎵 Lepaskan file audio di sini untuk sinkronisasi Whisper &amp; BPM
-            <small>Mendukung MP3, M4A, WAV, FLAC, OGG, AAC, OPUS, WMA, AIFF, MP4, MOV, WebM</small>
+            Lepaskan file .lyricpack atau audio di sini
+            <small>Mendukung Paket Lagu (.lyricpack) atau Audio/Video (MP3, M4A, WAV, FLAC, OGG, MP4, MOV, WebM)</small>
           </div>
         </div>
       )}

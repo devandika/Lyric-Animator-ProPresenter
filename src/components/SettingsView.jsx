@@ -529,8 +529,8 @@ export function SettingsView({
               ↺ Reset Bawaan
             </button>
           )}
-          <button type="button" className="btn-primary" onClick={onBack}>
-            ← Kembali ke Live
+          <button type="button" className="btn-back-live" onClick={onBack} title="Kembali ke Live">
+            ← LIVE
           </button>
         </div>
       </div>
