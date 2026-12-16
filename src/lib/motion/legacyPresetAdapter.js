@@ -123,7 +123,7 @@ export function computeStaggerWeight(idx, total, order = "forward") {
 /**
  * Deterministic Canvas 2D entrance evaluator for any preset in ANIMATION_PRESETS.
  */
-export function evalLegacyPresetEntrance(entranceType, itemStart, timeSec, durSec) {
+export function evalLegacyPresetEntrance(entranceType, itemStart, timeSec, durSec, easingFn = null) {
   const preset = getLegacyPresetByEntranceId(entranceType);
   if (!preset || !preset.enter) return null;
 
@@ -150,7 +150,10 @@ export function evalLegacyPresetEntrance(entranceType, itemStart, timeSec, durSe
   const easingArr = Array.isArray(enter.easing) && enter.easing.length === 4
     ? enter.easing
     : [0.16, 1, 0.3, 1];
-  const p = solveCubicBezier(clampedT, easingArr[0], easingArr[1], easingArr[2], easingArr[3]);
+  const p =
+    typeof easingFn === "function"
+      ? easingFn(clampedT)
+      : solveCubicBezier(clampedT, easingArr[0], easingArr[1], easingArr[2], easingArr[3]);
   const velocity = clampedT < 1 ? Math.pow(1 - clampedT, 2) : 0;
 
   const from = enter.from || {};
@@ -183,7 +186,10 @@ export function evalLegacyPresetEntrance(entranceType, itemStart, timeSec, durSe
     segTo = stops[segIdx + 1];
     const span = Math.max(1e-4, segTo.offset - segFrom.offset);
     const localT = clamp01((clampedT - segFrom.offset) / span);
-    segP = solveCubicBezier(localT, easingArr[0], easingArr[1], easingArr[2], easingArr[3]);
+    segP =
+      typeof easingFn === "function"
+        ? easingFn(localT)
+        : solveCubicBezier(localT, easingArr[0], easingArr[1], easingArr[2], easingArr[3]);
   }
 
   const pickNum = (obj, fallbackObj, key, defVal) => {

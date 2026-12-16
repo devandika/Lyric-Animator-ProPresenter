@@ -253,7 +253,10 @@ function computeEntranceState(slideSpec, itemStart, timeSec, wordIndex, customDu
   const dur = Math.max(0.15, Number(customDurSec || anim.animDurationSec || 0.6));
 
   if (isLegacyPresetEntrance(type)) {
-    const legacyState = evalLegacyPresetEntrance(type, itemStart, timeSec, dur);
+    const easingName = anim.easing || "snappy-pop";
+    const legacyState = evalLegacyPresetEntrance(type, itemStart, timeSec, dur, (t) =>
+      evalEasing(t, easingName)
+    );
     if (legacyState) return legacyState;
   }
 
@@ -263,7 +266,8 @@ function computeEntranceState(slideSpec, itemStart, timeSec, wordIndex, customDu
   }
 
   const p = evalEasing(rawT, anim.easing || "snappy-pop");
-  const inv = 1 - clamp01(p);
+  const inv = 1 - p;
+  const invPos = Math.max(0, inv);
   const velocity = rawT < 1 ? Math.pow(1 - clamp01(rawT), 2) : 0;
 
   switch (type) {
@@ -350,7 +354,7 @@ function computeEntranceState(slideSpec, itemStart, timeSec, wordIndex, customDu
         blurPx: velocity * 7,
         clipRatio: 1,
         velocity,
-        turbulenceProgress: inv
+        turbulenceProgress: invPos
       };
     case "cross-dissolve":
       return {
@@ -362,7 +366,7 @@ function computeEntranceState(slideSpec, itemStart, timeSec, wordIndex, customDu
         scaleY: 1,
         rotDeg: 0,
         trackingDelta: inv * 3,
-        blurPx: inv * 4,
+        blurPx: invPos * 4,
         clipRatio: 1,
         velocity: velocity * 0.3
       };
@@ -412,8 +416,9 @@ function computeEntranceState(slideSpec, itemStart, timeSec, wordIndex, customDu
     case "char-rack-focus": {
       const randDelay = ((wordIndex * 37) % 10) * 0.025;
       const adjT = clamp01((timeSec - (itemStart + randDelay)) / dur);
-      const ap = evalEasing(adjT, "smooth-cinema");
+      const ap = evalEasing(adjT, anim.easing || "smooth-cinema");
       const ainv = 1 - ap;
+      const ainvPos = Math.max(0, ainv);
       return {
         visible: adjT > 0,
         alpha: clamp01(ap * 1.15),
@@ -423,9 +428,9 @@ function computeEntranceState(slideSpec, itemStart, timeSec, wordIndex, customDu
         scaleY: 1.08 - 0.08 * ap,
         rotDeg: 0,
         trackingDelta: ainv * 8,
-        blurPx: ainv * 24,
+        blurPx: ainvPos * 24,
         clipRatio: 1,
-        velocity: ainv * 0.4
+        velocity: ainvPos * 0.4
       };
     }
     case "outline-ignite":
@@ -483,7 +488,7 @@ function computeEntranceState(slideSpec, itemStart, timeSec, wordIndex, customDu
         scaleY: 0.94 + 0.06 * p,
         rotDeg: 0,
         trackingDelta: inv * 5,
-        blurPx: inv * 16,
+        blurPx: invPos * 16,
         clipRatio: 1,
         velocity
       };
