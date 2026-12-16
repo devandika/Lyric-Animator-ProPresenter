@@ -2495,6 +2495,11 @@ export function MotionStudioView({ onBack = null } = {}) {
     await runAudioWhisperSync(pick.path);
   }
 
+  async function handleReanalyzeSongAudio() {
+    if (!activeSong?.audioPath || audioBusy || renderBusy) return;
+    await runAudioWhisperSync(activeSong.audioPath);
+  }
+
   async function handleRemoveSongAudio() {
     if (!activeSong) return;
     setFullAudioPlaying(false);
@@ -3959,6 +3964,19 @@ export function MotionStudioView({ onBack = null } = {}) {
                     <span className="ms-audio-time">
                       {formatMmSs(fullAudioTime)} / {formatMmSs(totalAudioDur)}
                     </span>
+                    <button
+                      type="button"
+                      className="ms-transport-icon-btn"
+                      onClick={handleReanalyzeSongAudio}
+                      disabled={audioBusy || renderBusy || !activeSong?.audioPath}
+                      title="Analisis ulang audio dengan Whisper (deteksi ulang Baris 1 & Baris 2)"
+                      aria-label="Analisis ulang Whisper"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                        <polyline points="21 3 21 9 15 9" />
+                      </svg>
+                    </button>
                   </div>
                 );
               })()}

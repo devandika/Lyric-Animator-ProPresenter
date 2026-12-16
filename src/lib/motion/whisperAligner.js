@@ -121,8 +121,8 @@ function findBestSlideAnchor(allWords, cleanWhisper, startCursor) {
     return null;
   }
 
-  const maxSpanTokens = Math.max(6, Math.ceil(n * 2.2) + 3);
-  const maxSpanSec = Math.max(11, n * 2.7);
+  const maxSpanTokens = Math.max(12, Math.ceil(n * 3.0) + 12);
+  const maxSpanSec = Math.max(16, n * 3.2);
   const leadProbeCount = Math.min(n, 3);
 
   let best = null;
@@ -156,9 +156,11 @@ function findBestSlideAnchor(allWords, cleanWhisper, startCursor) {
 
     for (let i = 0; i < n; i++) {
       const target = allWords[i].text;
+      const isLineBoundary = i > 0 && allWords[i]._phraseIdx !== allWords[i - 1]._phraseIdx;
       let bestIdx = -1;
       let bestSim = 0.62;
-      const localLimit = Math.min(spanEnd, localCursor + 7);
+      const lookahead = isLineBoundary ? 24 : 14;
+      const localLimit = Math.min(spanEnd, localCursor + lookahead);
 
       for (let j = localCursor; j < localLimit; j++) {
         if (cleanWhisper[j].start - candStartTime > maxSpanSec) break;
@@ -197,7 +199,7 @@ function findBestSlideAnchor(allWords, cleanWhisper, startCursor) {
     }
 
     // Reject candidates that stretch across huge silence/chatter gaps
-    if (maxInternalGapSec > 5.5) continue;
+    if (maxInternalGapSec > 7.5) continue;
 
     // Enforce minimum multi-word anchor threshold so WL chatter cannot falsely trigger a slide
     const coverage = matchedCount / n;
@@ -260,8 +262,8 @@ export function alignWhisperToSlides(slides, whisperWords = [], bpm = 80) {
   let whisperCursor = 0;
   const slideAnchors = (slides || []).map((slide) => {
     const allWords = [];
-    (slide.phrases || []).forEach((p) => {
-      (p.words || []).forEach((w) => allWords.push(w));
+    (slide.phrases || []).forEach((p, pIdx) => {
+      (p.words || []).forEach((w) => allWords.push({ ...w, _phraseIdx: pIdx }));
     });
     if (allWords.length === 0 || cleanWhisper.length === 0) {
       return { allWords, anchor: null };
@@ -273,6 +275,87 @@ export function alignWhisperToSlides(slides, whisperWords = [], bpm = 80) {
     return { allWords, anchor };
   });
 
+  // Helper: rescue missing first/last word endpoints for Baris 1, Baris 2, ...
+  // so every line's timebar start & duration matches the real vocal boundaries even on long lyrics.
+  function rescuePhraseEndpoints(allWords, phrases, starts, ends, nextSlideAudioStart) {
+    if (cleanWhisper.length === 0 || phrases.length === 0) return;
+    let offset = 0;
+    const ranges = phrases.map((p) => {
+      const len = (p.words || []).length;
+      const range = { startIdx: offset, endIdx: offset + len - 1, len };
+      offset += len;
+      return range;
+    });
+
+    for (let pIdx = 0; pIdx < ranges.length; pIdx++) {
+      const { startIdx, endIdx, len } = ranges[pIdx];
+      if (len === 0) continue;
+
+      // Determine search window [minSec, maxSec] for this phrase
+      let prevEndSec = null;
+      for (let k = startIdx - 1; k >= 0; k--) {
+        if (ends[k] !== null || starts[k] !== null) {
+          prevEndSec = ends[k] ?? starts[k];
+          break;
+        }
+      }
+      if (prevEndSec === null) continue;
+
+      let nextBoundSec = nextSlideAudioStart !== null ? nextSlideAudioStart - 0.05 : prevEndSec + 10;
+      for (let k = endIdx + 1; k < allWords.length; k++) {
+        if (starts[k] !== null) {
+          nextBoundSec = Math.min(nextBoundSec, starts[k]);
+          break;
+        }
+      }
+      if (nextBoundSec <= prevEndSec + 0.15) continue;
+
+      // Rescue phrase FIRST word (timebar start)
+      if (starts[startIdx] === null) {
+        const firstTok = allWords[startIdx].text;
+        let bestW = null;
+        let bestSim = 0.6;
+        for (let j = 0; j < cleanWhisper.length; j++) {
+          const wt = cleanWhisper[j];
+          if (wt.start < prevEndSec - 0.08) continue;
+          if (wt.start > nextBoundSec) break;
+          const sim = tokenSimilarity(firstTok, wt.word);
+          if (sim > bestSim) {
+            bestSim = sim;
+            bestW = wt;
+            if (sim >= 0.92) break;
+          }
+        }
+        if (bestW) {
+          starts[startIdx] = bestW.start;
+          ends[startIdx] = bestW.end;
+        }
+      }
+
+      // Rescue phrase LAST word (timebar end)
+      if (len >= 2 && starts[endIdx] === null) {
+        const lastTok = allWords[endIdx].text;
+        const minLastSec = (starts[startIdx] ?? prevEndSec) + 0.15;
+        let bestW = null;
+        let bestSim = 0.6;
+        for (let j = 0; j < cleanWhisper.length; j++) {
+          const wt = cleanWhisper[j];
+          if (wt.start < minLastSec) continue;
+          if (wt.start > nextBoundSec) break;
+          const sim = tokenSimilarity(lastTok, wt.word);
+          if (sim > bestSim) {
+            bestSim = sim;
+            bestW = wt;
+          }
+        }
+        if (bestW) {
+          starts[endIdx] = bestW.start;
+          ends[endIdx] = bestW.end;
+        }
+      }
+    }
+  }
+
   // Pass 2: Build clean per-slide timing with internal interpolation & precise audio trimming
   let fallbackAudioCursor = 0;
 
@@ -281,8 +364,24 @@ export function alignWhisperToSlides(slides, whisperWords = [], bpm = 80) {
     const { allWords, anchor } = slideAnchors[sIdx];
     if (allWords.length === 0) return { ...slide, bpm: Math.round(bpm) };
 
-    const matchedStarts = anchor ? anchor.starts : new Array(allWords.length).fill(null);
-    const matchedEnds = anchor ? anchor.ends : new Array(allWords.length).fill(null);
+    const matchedStarts = anchor ? [...anchor.starts] : new Array(allWords.length).fill(null);
+    const matchedEnds = anchor ? [...anchor.ends] : new Array(allWords.length).fill(null);
+
+    // Find next anchored slide's audio start to bound Baris 2+ endpoint rescue
+    let nextAnchoredAudioStart = null;
+    for (let ns = sIdx + 1; ns < slideAnchors.length; ns++) {
+      const nextA = slideAnchors[ns]?.anchor;
+      if (nextA) {
+        const firstHit = nextA.starts.find((v) => v !== null);
+        if (firstHit !== undefined && firstHit !== null) {
+          nextAnchoredAudioStart = firstHit;
+          break;
+        }
+      }
+    }
+    if (anchor) {
+      rescuePhraseEndpoints(allWords, phrases, matchedStarts, matchedEnds, nextAnchoredAudioStart);
+    }
 
     // Interpolate missing words strictly inside an anchored slide between their matched neighbors
     const resolvedAudioStarts = [...matchedStarts];
@@ -337,19 +436,21 @@ export function alignWhisperToSlides(slides, whisperWords = [], bpm = 80) {
     let wordIdx = 0;
     let runningTime = 0.12;
 
-    const updatedPhrases = phrases.map((phrase) => {
-      const updatedWords = (phrase.words || []).map((w) => {
+    const updatedPhrases = phrases.map((phrase, pIdx) => {
+      const updatedWords = (phrase.words || []).map((w, wInPhraseIdx) => {
         const idx = wordIdx++;
+        const isNewPhraseStart = pIdx > 0 && wInPhraseIdx === 0;
         let startTime;
         let duration;
 
         if (baseAudioTime !== null && resolvedAudioStarts[idx] !== null) {
           startTime = Math.max(0.08, 0.12 + (resolvedAudioStarts[idx] - baseAudioTime));
-          if (startTime - runningTime > 2.4) {
-            startTime = runningTime + Math.min(1.2, beatSec * 1.5);
+          const maxAllowedGap = isNewPhraseStart ? 6.5 : 2.4;
+          if (startTime - runningTime > maxAllowedGap) {
+            startTime = runningTime + Math.min(isNewPhraseStart ? 2.5 : 1.2, beatSec * (isNewPhraseStart ? 3 : 1.5));
           }
           const rawDur = (resolvedAudioEnds[idx] ?? resolvedAudioStarts[idx] + defaultWordStep) - resolvedAudioStarts[idx];
-          duration = Math.max(0.24, Math.min(1.6, rawDur || defaultWordStep));
+          duration = Math.max(0.24, Math.min(1.8, rawDur || defaultWordStep));
         } else {
           startTime = runningTime;
           duration = w.isHero ? defaultWordStep * 1.4 : defaultWordStep;
@@ -366,11 +467,13 @@ export function alignWhisperToSlides(slides, whisperWords = [], bpm = 80) {
       const pStart = updatedWords[0]?.startTime ?? 0.12;
       const lastW = updatedWords[updatedWords.length - 1];
       const pEnd = lastW ? lastW.startTime + lastW.duration : pStart + 1.2;
+      const pDur = Number(Math.max(0.8, pEnd - pStart + 0.15).toFixed(2));
 
       return {
         ...phrase,
         startTime: Number(pStart.toFixed(2)),
-        duration: Number(Math.max(0.8, pEnd - pStart + 0.3).toFixed(2)),
+        duration: pDur,
+        endSec: Number((pStart + pDur).toFixed(2)),
         words: updatedWords
       };
     });

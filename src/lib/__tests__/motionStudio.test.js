@@ -533,6 +533,54 @@ describe("Motion Lyric Studio — Project Store & Auto-Cleanup of Old Renders", 
     expect(updatedSlide2.audioStartSec).toBeGreaterThan(24.8);
     expect(updatedSlide2.audioStartSec).toBeLessThan(42.0);
   });
+
+  it("detects Baris 2 start & end accurately across a 3.5s musical pause and misheard middle words", () => {
+    const slides = generateSongChoreography(
+      [
+        {
+          uuid: "s1",
+          groupName: "Verse 1",
+          text: "Gita sorga bergema\nLahir Raja yang sangat mulia"
+        },
+        {
+          uuid: "s2",
+          groupName: "Verse 1",
+          text: "Damai dan sejahtera"
+        }
+      ],
+      "worship-cinema-glow",
+      { bpm: 78 }
+    );
+    const whisperWords = [
+      // Baris 1: 10.0s .. 12.2s
+      { word: "gita", start: 10.0, end: 10.6 },
+      { word: "sorga", start: 10.7, end: 11.4 },
+      { word: "bergema", start: 11.5, end: 12.2 },
+      // 3.6s musical breath/pause before Baris 2!
+      // Baris 2: 15.8s .. 19.2s (middle words misheard by Whisper, only start 'lahir' & end 'mulia' clear)
+      { word: "lahir", start: 15.8, end: 16.4 },
+      { word: "raha", start: 16.5, end: 17.1 },
+      { word: "nnn", start: 17.2, end: 17.8 },
+      { word: "aaa", start: 17.9, end: 18.4 },
+      { word: "mulia", start: 18.5, end: 19.2 },
+      // Slide 2 at 22.0s
+      { word: "damai", start: 22.0, end: 22.6 },
+      { word: "dan", start: 22.7, end: 23.0 },
+      { word: "sejahtera", start: 23.1, end: 24.0 }
+    ];
+
+    const aligned = alignWhisperToSlides(slides, whisperWords, 78);
+    const s1 = aligned[0];
+    expect(s1.phrases).toHaveLength(2);
+    // Baris 1 starts near 0.12s
+    expect(s1.phrases[0].startTime).toBeCloseTo(0.12, 1);
+    // Baris 2 starts near 0.12 + (15.8 - 10.0) = 5.92s (NOT clamped back to ~2.5s!)
+    expect(s1.phrases[1].startTime).toBeGreaterThan(5.5);
+    expect(s1.phrases[1].startTime).toBeLessThan(6.3);
+    // Baris 2 duration covers 15.8s -> 19.2s (~3.4s + 0.15s)
+    expect(s1.phrases[1].duration).toBeGreaterThan(3.1);
+    expect(s1.phrases[1].duration).toBeLessThan(4.2);
+  });
 });
 
 describe("Motion Lyric Studio — Verse Position Matching & Apply Settings With Timeline", () => {
