@@ -14,11 +14,13 @@ const { sanitizeId, sanitizeWindowsName } = require("./motionProjectStore.cjs");
 function resolveFfmpegPath() {
   try {
     const p = require("ffmpeg-static");
-    if (p && fs.existsSync(p)) return p;
-    if (p && p.includes("app.asar")) {
+    // Check app.asar.unpacked FIRST: Electron's patched fs.existsSync returns true for paths
+    // inside app.asar, but Windows child_process.spawn cannot execute binaries inside .asar (-4058 ENOENT).
+    if (p && p.includes("app.asar") && !p.includes("app.asar.unpacked")) {
       const unpacked = p.replace("app.asar", "app.asar.unpacked");
       if (fs.existsSync(unpacked)) return unpacked;
     }
+    if (p && fs.existsSync(p)) return p;
     return p;
   } catch (_) {
     return "ffmpeg";

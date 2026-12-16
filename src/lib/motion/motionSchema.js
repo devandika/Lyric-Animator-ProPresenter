@@ -331,6 +331,7 @@ export function findMatchingVersePositionSlides(slides = [], sourceIdx = 0) {
 function cloneStyleOverride(ov) {
   if (!ov || typeof ov !== "object") return {};
   return {
+    ...ov,
     ...(ov.typography ? { typography: { ...ov.typography } } : {}),
     ...(ov.animation ? { animation: { ...ov.animation } } : {}),
     ...(ov.effects ? { effects: { ...ov.effects } } : {}),
@@ -369,10 +370,14 @@ export function applySlideSettingsToTarget(sourceSlide, targetSlide, { includeTi
     const srcPh = srcPhrases[idx] || null;
     const hasSrcOverride = Boolean(srcPh?.independent);
     const nextOverride = hasSrcOverride ? cloneStyleOverride(srcPh.styleOverride) : {};
+    const nextOffsetX = srcPh ? Number(srcPh.offsetX ?? 0) : Number(ph.offsetX ?? 0);
+    const nextOffsetY = srcPh ? Number(srcPh.offsetY ?? 0) : Number(ph.offsetY ?? 0);
 
     if (!includeTimeline) {
       return {
         ...ph,
+        offsetX: nextOffsetX,
+        offsetY: nextOffsetY,
         independent: hasSrcOverride,
         styleOverride: nextOverride
       };
@@ -395,6 +400,8 @@ export function applySlideSettingsToTarget(sourceSlide, targetSlide, { includeTi
       duration: Number(nextDur.toFixed(2)),
       endSec: Number((nextStart + nextDur).toFixed(2)),
       words: remapWordsTiming(ph.words, nextStart, nextDur),
+      offsetX: nextOffsetX,
+      offsetY: nextOffsetY,
       independent: hasSrcOverride,
       styleOverride: nextOverride
     };
