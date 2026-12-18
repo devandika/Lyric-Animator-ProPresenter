@@ -10,7 +10,8 @@ import {
   generateSlideChoreography,
   generateSongChoreography,
   syncSlidesFromProPresenter,
-  switchSlidePhraseMode
+  switchSlidePhraseMode,
+  applyStylePackToSlide
 } from "../motion/autoChoreographer.js";
 import {
   alignWhisperToSlides,
@@ -1526,5 +1527,157 @@ describe("Motion Lyric Studio — Preserve Edits on Mode Switch & ProPresenter R
     expect(delRes.removedCount).toBe(1);
     expect(delRes.unchangedCount).toBe(1);
     expect(delRes.slides[0].typography.color).toBe("#34d399");
+  });
+
+  it("preserves phraseMode, timeline bars, word timings, push-up markers, totalDurationSec, and whisperMatched when switching Style Pack", () => {
+    const base = generateSlideChoreography(
+      { uuid: "", groupName: "Verse 1", text: "Baris satu mulia\nBaris dua kudus\nBaris tiga agung\nBaris empat kekal" },
+      "worship-cinema-glow",
+      { phraseMode: "push-up", bpm: 92, seed: 3 }
+    );
+    base.totalDurationSec = 11.4;
+    base.holdDurationSec = 2.5;
+    base.audioStartSec = 18.7;
+    base.whisperMatched = true;
+    base.phrases[0] = {
+      ...base.phrases[0],
+      startTime: 1.15,
+      duration: 2.2,
+      pushUpAtSec: 2.95,
+      offsetX: 32,
+      offsetY: -18,
+      independent: true,
+      styleOverride: { color: "#f43f5e", fontFamily: "Oswald" },
+      words: base.phrases[0].words.map((w, i) =>
+        i === 1 ? { ...w, isHero: true, startTime: 1.65, duration: 0.55 } : w
+      )
+    };
+    base.phrases[1] = {
+      ...base.phrases[1],
+      startTime: 3.4,
+      duration: 2.5,
+      pushJoinPrev: true
+    };
+    base.phrases[2] = {
+      ...base.phrases[2],
+      startTime: 6.1,
+      duration: 2.3,
+      pushUpAtSec: 7.9
+    };
+    base.phrases[3] = {
+      ...base.phrases[3],
+      startTime: 8.5,
+      duration: 2.4
+    };
+
+    const nextPack = MOTION_STYLE_PACKS[1];
+    const switched = applyStylePackToSlide(base, nextPack.id, { bpm: 80 });
+    expect(switched.stylePackId).toBe(nextPack.id);
+    expect(switched.typography.fontFamily).toBe(nextPack.typography.fontFamily);
+    expect(switched.phraseMode).toBe("push-up");
+    expect(switched.bpm).toBe(92);
+    expect(switched.totalDurationSec).toBe(11.4);
+    expect(switched.holdDurationSec).toBe(2.5);
+    expect(switched.audioStartSec).toBe(18.7);
+    expect(switched.whisperMatched).toBe(true);
+    expect(switched.phrases).toHaveLength(4);
+    expect(switched.phrases[0].startTime).toBe(1.15);
+    expect(switched.phrases[0].duration).toBe(2.2);
+    expect(switched.phrases[0].pushUpAtSec).toBe(2.95);
+    expect(switched.phrases[0].offsetX).toBe(32);
+    expect(switched.phrases[0].offsetY).toBe(-18);
+    expect(switched.phrases[0].independent).toBe(false);
+    expect(switched.phrases[0].styleOverride).toEqual({});
+    expect(switched.phrases[0].words[1].isHero).toBe(true);
+    expect(switched.phrases[0].words[1].startTime).toBe(1.65);
+    expect(switched.phrases[1].startTime).toBe(3.4);
+    expect(switched.phrases[1].pushJoinPrev).toBe(true);
+    expect(switched.phrases[2].pushUpAtSec).toBe(7.9);
+    expect(switched.phrases[3].startTime).toBe(8.5);
+  });
+
+  it("remaps word durations and legacy offsets in applySlideSettingsToTarget and remaps pushUpAtSec in Whisper alignment", () => {
+    const src = {
+      slideId: "s1",
+      groupName: "Verse 1",
+      text: "Satu dua\nTiga empat",
+      phraseMode: "push-up",
+      totalDurationSec: 6.0,
+      phrases: [
+        {
+          id: "p1",
+          text: "Satu dua",
+          startTime: 0.5,
+          duration: 2.0,
+          pushUpAtSec: 2.0,
+          independent: true,
+          styleOverride: { offsetX: 44, offsetY: -16 },
+          words: [
+            { text: "Satu", startTime: 0.5, duration: 0.5 },
+            { text: "dua", startTime: 1.0, duration: 0.5 }
+          ]
+        },
+        {
+          id: "p2",
+          text: "Tiga empat",
+          startTime: 2.8,
+          duration: 2.2,
+          words: [
+            { text: "Tiga", startTime: 2.8, duration: 0.5 },
+            { text: "empat", startTime: 3.3, duration: 0.5 }
+          ]
+        }
+      ]
+    };
+    const tgt = {
+      slideId: "s2",
+      groupName: "Verse 2",
+      text: "Lima enam\nTujuh delapan",
+      phraseMode: "push-up",
+      totalDurationSec: 4.0,
+      phrases: [
+        {
+          id: "t1",
+          text: "Lima enam",
+          startTime: 0.1,
+          duration: 1.2,
+          words: [
+            { text: "Lima", startTime: 0.1, duration: 9.9 },
+            { text: "enam", startTime: 0.4, duration: 9.9 }
+          ]
+        },
+        {
+          id: "t2",
+          text: "Tujuh delapan",
+          startTime: 1.5,
+          duration: 1.2,
+          words: [
+            { text: "Tujuh", startTime: 1.5, duration: 9.9 },
+            { text: "delapan", startTime: 1.8, duration: 9.9 }
+          ]
+        }
+      ]
+    };
+    const applied = applySlideSettingsToTarget(src, tgt, { includeTimeline: true });
+    expect(applied.phrases[0].offsetX).toBe(44);
+    expect(applied.phrases[0].offsetY).toBe(-16);
+    expect(applied.phrases[0].words[0].duration).toBeGreaterThan(0);
+    expect(applied.phrases[0].words[0].duration).toBeLessThanOrEqual(2.0);
+
+    // Whisper alignment remaps pushUpAtSec proportionally inside new phrase timing
+    const aligned = alignWhisperToSlides(
+      [src],
+      [
+        { word: "satu", start: 10.0, end: 10.6 },
+        { word: "dua", start: 10.6, end: 11.2 },
+        { word: "tiga", start: 12.0, end: 12.6 },
+        { word: "empat", start: 12.6, end: 13.4 }
+      ],
+      80
+    )[0];
+    const p0Start = aligned.phrases[0].startTime;
+    const p0Dur = aligned.phrases[0].duration;
+    // src p0 had relative push ratio (2.0 - 0.5) / 2.0 = 0.75
+    expect(aligned.phrases[0].pushUpAtSec).toBeCloseTo(p0Start + p0Dur * 0.75, 1);
   });
 });

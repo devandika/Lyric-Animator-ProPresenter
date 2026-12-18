@@ -469,11 +469,22 @@ export function alignWhisperToSlides(slides, whisperWords = [], bpm = 80) {
       const pEnd = lastW ? lastW.startTime + lastW.duration : pStart + 1.2;
       const pDur = Number(Math.max(0.8, pEnd - pStart + 0.15).toFixed(2));
 
+      const oldStart = Number(phrase.startTime ?? 0);
+      const oldDur = Math.max(0.2, Number(phrase.duration ?? 1.2));
+      const hasPushUp = Number.isFinite(Number(phrase.pushUpAtSec)) && pIdx < phrases.length - 1;
+      const oldRelRatio = hasPushUp
+        ? Math.max(0.15, Math.min(1.5, (Number(phrase.pushUpAtSec) - oldStart) / oldDur))
+        : 0.75;
+      const nextPushUpAtSec = hasPushUp
+        ? Number((pStart + pDur * oldRelRatio).toFixed(2))
+        : undefined;
+
       return {
         ...phrase,
         startTime: Number(pStart.toFixed(2)),
         duration: pDur,
         endSec: Number((pStart + pDur).toFixed(2)),
+        ...(nextPushUpAtSec !== undefined ? { pushUpAtSec: nextPushUpAtSec } : {}),
         words: updatedWords
       };
     });

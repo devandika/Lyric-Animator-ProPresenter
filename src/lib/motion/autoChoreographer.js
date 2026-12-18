@@ -728,6 +728,88 @@ export function switchSlidePhraseMode(slide, nextMode, selectedPhraseIdx = null)
   };
 }
 
+/**
+ * Apply a new Style Pack's visual preset (typography, layout, animation, effects, idle)
+ * while preserving the slide's phraseMode, BPM, timeline bars, word timings, Hero words,
+ * push-up markers/joins, line offsets, Work Area duration, and audio alignment metadata.
+ */
+export function applyStylePackToSlide(slide, packId, options = {}) {
+  if (!slide) return slide;
+  const targetPhraseMode = slide.phraseMode || "build-up";
+  const targetBpm = Number(slide.bpm || options.bpm || 80);
+
+  const fresh = generateSlideChoreography(
+    {
+      slideId: slide.slideId,
+      slideUuid: slide.slideUuid,
+      index: slide.index,
+      groupName: slide.groupName,
+      label: slide.label,
+      text: slide.text
+    },
+    packId,
+    {
+      ...options,
+      bpm: targetBpm,
+      phraseMode: targetPhraseMode
+    }
+  );
+
+  const prevPhrases = Array.isArray(slide.phrases) ? slide.phrases : [];
+  const sameStructure =
+    prevPhrases.length > 0 &&
+    prevPhrases.length === fresh.phrases.length &&
+    prevPhrases.every(
+      (ph, idx) =>
+        normalizeLyricMatchKey(ph?.text || "") ===
+        normalizeLyricMatchKey(fresh.phrases[idx]?.text || "")
+    );
+
+  let nextPhrases;
+  if (sameStructure) {
+    nextPhrases = prevPhrases.map((ph) => {
+      const hasOffsetX = Number.isFinite(Number(ph.offsetX ?? ph.styleOverride?.offsetX));
+      const hasOffsetY = Number.isFinite(Number(ph.offsetY ?? ph.styleOverride?.offsetY));
+      return {
+        ...ph,
+        ...(hasOffsetX ? { offsetX: Number(ph.offsetX ?? ph.styleOverride?.offsetX) } : {}),
+        ...(hasOffsetY ? { offsetY: Number(ph.offsetY ?? ph.styleOverride?.offsetY) } : {}),
+        independent: false,
+        styleOverride: {}
+      };
+    });
+    nextPhrases = applyPushUpDefaultsToPhrases(nextPhrases, targetPhraseMode === "push-up");
+  } else {
+    nextPhrases = fresh.phrases;
+  }
+
+  const prevTotal = Number(slide.totalDurationSec || 0);
+  const nextTotalDur =
+    prevTotal > 0 ? prevTotal : Number(fresh.totalDurationSec || 4.5);
+  const nextHoldDur = Number.isFinite(Number(slide.holdDurationSec))
+    ? Number(slide.holdDurationSec)
+    : fresh.holdDurationSec;
+
+  return {
+    ...fresh,
+    phraseMode: targetPhraseMode,
+    bpm: targetBpm,
+    totalDurationSec: nextTotalDur,
+    holdDurationSec: nextHoldDur,
+    transform: {
+      ...fresh.transform,
+      offsetX: Number(slide.transform?.offsetX || 0),
+      offsetY: Number(slide.transform?.offsetY || 0)
+    },
+    phrases: nextPhrases,
+    audioStartSec: slide.audioStartSec,
+    ...(typeof slide.whisperMatched === "boolean"
+      ? { whisperMatched: slide.whisperMatched }
+      : {}),
+    renderState: slide.renderState
+  };
+}
+
 function getCharBigramDice(a, b) {
   if (!a || !b) return 0;
   if (a === b) return 1;

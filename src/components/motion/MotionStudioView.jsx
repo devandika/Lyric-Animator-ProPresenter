@@ -18,10 +18,9 @@ import { MOTION_STYLE_PACKS, RESOLUME_V2_STYLE_PACKS, INK_BRUSH_STYLE_PACKS } fr
 import {
   generateSlideChoreography,
   generateSongChoreography,
-  buildSlidePhrases,
-  classifySongSection,
   syncSlidesFromProPresenter,
-  switchSlidePhraseMode
+  switchSlidePhraseMode,
+  applyStylePackToSlide
 } from "../../lib/motion/autoChoreographer";
 import { renderMotionFrame } from "../../lib/motion/motionCanvasEngine";
 import {
@@ -439,7 +438,6 @@ export function MotionStudioView({ onBack = null } = {}) {
   const timelineScrollRef = useRef(null);
   const pxPerSecRef = useRef(140);
   pxPerSecRef.current = Math.max(minPxPerSec, pxPerSec);
-  const tapTimesRef = useRef([]);
   const renderAbortRef = useRef(null);
   const saveTimerRef = useRef(null);
   const pendingSaveSongRef = useRef(null);
@@ -1727,8 +1725,12 @@ export function MotionStudioView({ onBack = null } = {}) {
       phrases: s.phrases.map((ph, idx) => {
         if (idx !== pIdx) return ph;
         const nextIndep = !ph.independent;
+        const liftedOffX = Number(ph.offsetX ?? ph.styleOverride?.offsetX);
+        const liftedOffY = Number(ph.offsetY ?? ph.styleOverride?.offsetY);
         return {
           ...ph,
+          ...(Number.isFinite(liftedOffX) ? { offsetX: liftedOffX } : {}),
+          ...(Number.isFinite(liftedOffY) ? { offsetY: liftedOffY } : {}),
           independent: nextIndep,
           styleOverride: nextIndep ? { ...(ph.styleOverride || {}) } : {}
         };
@@ -2068,26 +2070,9 @@ export function MotionStudioView({ onBack = null } = {}) {
   function handleApplyPackToActiveSlide(packId) {
     if (!activeSong || !activeSlide) return;
     undoForceNextRef.current = true;
-    updateActiveSlide((s) => {
-      const fresh = generateSlideChoreography(
-        {
-          slideId: s.slideId,
-          slideUuid: s.slideUuid,
-          index: s.index,
-          groupName: s.groupName,
-          label: s.label,
-          text: s.text,
-          phraseMode: s.phraseMode
-        },
-        packId,
-        { bpm: activeSong.bpm || 80 }
-      );
-      return {
-        ...fresh,
-        audioStartSec: s.audioStartSec,
-        renderState: s.renderState
-      };
-    });
+    updateActiveSlide((s) =>
+      applyStylePackToSlide(s, packId, { bpm: activeSong.bpm || 80 })
+    );
     seekTo(0);
     setIsPlaying(true);
   }
@@ -2112,9 +2097,14 @@ export function MotionStudioView({ onBack = null } = {}) {
       return;
     }
 
+    undoForceNextRef.current = true;
     const nextSlides = currentSong.slides.map((s, idx) => {
       if (!targetSet.has(idx)) return s;
-      return applySlideSettingsToTarget(sourceSlide, s, { includeTimeline });
+      const modeMatchedTarget =
+        sourceSlide.phraseMode && s.phraseMode !== sourceSlide.phraseMode
+          ? switchSlidePhraseMode(s, sourceSlide.phraseMode).slide
+          : s;
+      return applySlideSettingsToTarget(sourceSlide, modeMatchedTarget, { includeTimeline });
     });
 
     await persistSong({ ...currentSong, slides: nextSlides }, { immediate: true });
@@ -2153,12 +2143,12 @@ export function MotionStudioView({ onBack = null } = {}) {
           index: s.index,
           groupName: s.groupName,
           label: s.label,
-          text: s.text,
-          phraseMode: s.phraseMode
+          text: s.text
         },
         s.stylePackId || activeSong?.stylePackId || "worship-cinema-glow",
         {
           bpm: activeSong?.bpm || 80,
+          phraseMode: s.phraseMode,
           allowVariation: false
         }
       );
@@ -2282,28 +2272,6 @@ export function MotionStudioView({ onBack = null } = {}) {
     seekTo(0);
     setIsPlaying(true);
     notify("Semua slide di-roll ulang dengan animasi & efek baru!", "success");
-  }
-
-  function handleTapTempo() {
-    const now = performance.now();
-    const arr = tapTimesRef.current.filter((t) => now - t < 3500);
-    arr.push(now);
-    tapTimesRef.current = arr;
-    if (arr.length >= 2) {
-      const intervals = [];
-      for (let i = 1; i < arr.length; i++) intervals.push(arr[i] - arr[i - 1]);
-      const avgMs = intervals.reduce((a, b) => a + b, 0) / intervals.length;
-      const bpm = Math.max(50, Math.min(180, Math.round(60000 / avgMs)));
-      updateActiveSlide((s) => {
-        const rebuilt = buildSlidePhrases(s.text, {
-          section: classifySongSection(s.groupName),
-          bpm,
-          phraseMode: s.phraseMode,
-          staggerSec: s.animation?.staggerSec
-        });
-        return { ...s, bpm, phrases: rebuilt.phrases, totalDurationSec: rebuilt.totalDurationSec };
-      });
-    }
   }
 
   function openMultiExportModal() {
@@ -3425,7 +3393,7 @@ export function MotionStudioView({ onBack = null } = {}) {
 
         {/* CENTER: Preview Controls Above + 16:9 Canvas Stage + Transport + AE Timeline */}
         <main className="ms-center" ref={centerPaneRef}>
-          {/* Controls ABOVE the Preview Box (Tampilan, Mode, Tap BPM, Re-roll, Render Slide) */}
+          {/* Controls ABOVE the Preview Box (Tampilan, Mode, Undo/Redo, Reset, Re-roll) */}
           <div className="ms-preview-topbar">
             <div className="ms-transport-group">
               <select

@@ -363,9 +363,11 @@ function remapWordsTiming(words, startTime, duration) {
   const safeStart = Math.max(0, Number(startTime) || 0);
   const safeDur = Math.max(0.2, Number(duration) || 1.2);
   const step = safeDur / Math.max(1, words.length);
+  const wordAnimDur = Math.max(0.18, Math.min(safeDur, words.length === 1 ? safeDur : safeDur * 0.48));
   return words.map((w, idx) => ({
     ...w,
     startTime: Number((safeStart + idx * step * 0.72).toFixed(3)),
+    duration: Number(wordAnimDur.toFixed(3)),
     endTime: Number((safeStart + Math.min(safeDur, (idx + 1) * step)).toFixed(3))
   }));
 }
@@ -389,8 +391,10 @@ export function applySlideSettingsToTarget(sourceSlide, targetSlide, { includeTi
     const srcPh = srcPhrases[idx] || null;
     const hasSrcOverride = Boolean(srcPh?.independent);
     const nextOverride = hasSrcOverride ? cloneStyleOverride(srcPh.styleOverride) : {};
-    const nextOffsetX = srcPh ? Number(srcPh.offsetX ?? 0) : Number(ph.offsetX ?? 0);
-    const nextOffsetY = srcPh ? Number(srcPh.offsetY ?? 0) : Number(ph.offsetY ?? 0);
+    const srcOffX = srcPh ? Number(srcPh.offsetX ?? srcPh.styleOverride?.offsetX) : NaN;
+    const srcOffY = srcPh ? Number(srcPh.offsetY ?? srcPh.styleOverride?.offsetY) : NaN;
+    const nextOffsetX = srcPh ? (Number.isFinite(srcOffX) ? srcOffX : 0) : Number(ph.offsetX ?? 0);
+    const nextOffsetY = srcPh ? (Number.isFinite(srcOffY) ? srcOffY : 0) : Number(ph.offsetY ?? 0);
     const nextPushJoinPrev =
       srcPh && typeof srcPh.pushJoinPrev === "boolean"
         ? srcPh.pushJoinPrev
