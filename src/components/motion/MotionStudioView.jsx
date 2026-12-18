@@ -20,7 +20,8 @@ import {
   generateSongChoreography,
   buildSlidePhrases,
   classifySongSection,
-  syncSlidesFromProPresenter
+  syncSlidesFromProPresenter,
+  switchSlidePhraseMode
 } from "../../lib/motion/autoChoreographer";
 import { renderMotionFrame } from "../../lib/motion/motionCanvasEngine";
 import {
@@ -1889,13 +1890,15 @@ export function MotionStudioView({ onBack = null } = {}) {
         return;
       }
 
-      const existing = songs.find(
+      const existing = songsRef.current.find(
         (s) =>
           (pres.presentationUuid && s.presentationUuid === pres.presentationUuid) ||
           s.title.toLowerCase() === pres.title.toLowerCase()
       );
 
       if (existing) {
+        const wasActiveSong = existing.songId === activeSongIdRef.current;
+        const prevActiveIdx = activeSlideIdxRef.current;
         const syncRes = syncSlidesFromProPresenter(existing, pres.slides);
         const updated = {
           ...existing,
@@ -1905,7 +1908,23 @@ export function MotionStudioView({ onBack = null } = {}) {
         };
         await persistSong(updated, { immediate: true });
         setActiveSongId(updated.songId);
-        setActiveSlideIdx((prev) => Math.min(prev, Math.max(0, syncRes.slides.length - 1)));
+        if (wasActiveSong) {
+          const remappedIdx = Array.isArray(syncRes.matchedPrevIndices)
+            ? syncRes.matchedPrevIndices.indexOf(prevActiveIdx)
+            : -1;
+          const nextActiveIdx =
+            remappedIdx >= 0
+              ? remappedIdx
+              : Math.min(prevActiveIdx, Math.max(0, syncRes.slides.length - 1));
+          setActiveSlideIdx(nextActiveIdx);
+          setSelectedPhraseIdx((prevSel) => {
+            if (remappedIdx < 0 || prevSel === null) return null;
+            const phraseCount = syncRes.slides[nextActiveIdx]?.phrases?.length || 0;
+            return prevSel < phraseCount ? prevSel : null;
+          });
+        } else {
+          setActiveSlideIdx((prev) => Math.min(prev, Math.max(0, syncRes.slides.length - 1)));
+        }
         notify(
           `Sinkronisasi "${pres.title}" selesai (${syncRes.updatedCount} diperbarui, ${syncRes.unchangedCount} tetap utuh).`,
           "success"
@@ -1936,6 +1955,8 @@ export function MotionStudioView({ onBack = null } = {}) {
 
   async function handleRefreshActiveSongFromProPresenter() {
     if (!activeSong || renderBusy) return;
+    const targetSongId = activeSong.songId;
+    const prevActiveIdx = activeSlideIdxRef.current;
     try {
       const pres = await fetchActivePresentationFromProPresenter();
       if (!pres.slides.length) {
@@ -1943,41 +1964,63 @@ export function MotionStudioView({ onBack = null } = {}) {
         return;
       }
 
+      const latestSong = songsRef.current.find((s) => s.songId === targetSongId) || activeSong;
       const sameUuid =
         pres.presentationUuid &&
-        activeSong.presentationUuid &&
-        pres.presentationUuid === activeSong.presentationUuid;
+        latestSong.presentationUuid &&
+        pres.presentationUuid === latestSong.presentationUuid;
       const sameTitle =
         String(pres.title || "").trim().toLowerCase() ===
-        String(activeSong.title || "").trim().toLowerCase();
+        String(latestSong.title || "").trim().toLowerCase();
 
       if (!sameUuid && !sameTitle) {
         notify(
-          `Lagu aktif di ProPresenter ("${pres.title}") berbeda dengan "${activeSong.title}". Buka lagu yang sama di ProPresenter lalu klik Refresh.`,
+          `Lagu aktif di ProPresenter ("${pres.title}") berbeda dengan "${latestSong.title}". Buka lagu yang sama di ProPresenter lalu klik Refresh.`,
           "error"
         );
         return;
       }
 
-      const syncRes = syncSlidesFromProPresenter(activeSong, pres.slides);
+      const syncRes = syncSlidesFromProPresenter(latestSong, pres.slides);
       const updated = {
-        ...activeSong,
-        presentationUuid: pres.presentationUuid || activeSong.presentationUuid || "",
-        title: pres.title || activeSong.title,
+        ...latestSong,
+        presentationUuid: pres.presentationUuid || latestSong.presentationUuid || "",
+        title: pres.title || latestSong.title,
         slides: syncRes.slides
       };
 
       await persistSong(updated, { immediate: true });
-      setActiveSlideIdx((prev) => Math.min(prev, Math.max(0, syncRes.slides.length - 1)));
-      setSelectedPhraseIdx(null);
+      const remappedIdx = Array.isArray(syncRes.matchedPrevIndices)
+        ? syncRes.matchedPrevIndices.indexOf(prevActiveIdx)
+        : -1;
+      const nextActiveIdx =
+        remappedIdx >= 0
+          ? remappedIdx
+          : Math.min(prevActiveIdx, Math.max(0, syncRes.slides.length - 1));
+      setActiveSlideIdx(nextActiveIdx);
+      setSelectedPhraseIdx((prevSel) => {
+        if (remappedIdx < 0 || prevSel === null) return null;
+        const phraseCount = syncRes.slides[nextActiveIdx]?.phrases?.length || 0;
+        return prevSel < phraseCount ? prevSel : null;
+      });
 
-      if (syncRes.updatedCount === 0 && syncRes.addedCount === 0 && syncRes.removedCount === 0) {
+      const shiftedCount = (syncRes.matchedPrevIndices || []).filter(
+        (oldIdx, newIdx) => oldIdx >= 0 && oldIdx !== newIdx
+      ).length;
+
+      if (
+        syncRes.updatedCount === 0 &&
+        syncRes.addedCount === 0 &&
+        syncRes.removedCount === 0 &&
+        shiftedCount === 0
+      ) {
         notify("Slide sudah sinkron dengan ProPresenter (tidak ada perubahan).", "info");
       } else {
         const parts = [];
         if (syncRes.updatedCount > 0) parts.push(`${syncRes.updatedCount} diperbarui`);
         if (syncRes.addedCount > 0) parts.push(`${syncRes.addedCount} ditambah`);
         if (syncRes.removedCount > 0) parts.push(`${syncRes.removedCount} dihapus`);
+        if (shiftedCount > 0) parts.push(`${shiftedCount} bergeser`);
         if (syncRes.unchangedCount > 0) parts.push(`${syncRes.unchangedCount} tetap utuh`);
         notify(`↻ Refresh selesai: ${parts.join(", ")}.`, "success");
       }
@@ -3404,21 +3447,14 @@ export function MotionStudioView({ onBack = null } = {}) {
                     value={activeSlide.phraseMode || "build-up"}
                     onChange={(e) => {
                       const nextMode = e.target.value;
-                      setSelectedPhraseIdx(null);
-                      updateActiveSlide((s) => {
-                        const rebuilt = buildSlidePhrases(s.text, {
-                          section: classifySongSection(s.groupName),
-                          bpm: s.bpm,
-                          phraseMode: nextMode,
-                          staggerSec: s.animation?.staggerSec
-                        });
-                        return {
-                          ...s,
-                          phraseMode: nextMode,
-                          phrases: rebuilt.phrases,
-                          totalDurationSec: rebuilt.totalDurationSec
-                        };
-                      });
+                      undoForceNextRef.current = true;
+                      const nextSelected = switchSlidePhraseMode(
+                        activeSlide,
+                        nextMode,
+                        selectedPhraseIdx
+                      ).selectedPhraseIdx;
+                      updateActiveSlide((s) => switchSlidePhraseMode(s, nextMode).slide);
+                      setSelectedPhraseIdx(nextSelected);
                     }}
                   >
                     <option value="build-up">Mode: Build-Up</option>

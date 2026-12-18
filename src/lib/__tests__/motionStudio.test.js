@@ -9,7 +9,8 @@ import {
   detectHeroWordIndices,
   generateSlideChoreography,
   generateSongChoreography,
-  syncSlidesFromProPresenter
+  syncSlidesFromProPresenter,
+  switchSlidePhraseMode
 } from "../motion/autoChoreographer.js";
 import {
   alignWhisperToSlides,
@@ -1216,5 +1217,314 @@ describe("Motion Lyric Studio — Push-Up Mode (dynamic line reflow)", () => {
     expect(normalized.slides[0].phrases[1].pushJoinPrev).toBe(true);
     expect(normalized.slides[1].phraseMode).toBe("sequential");
     expect(normalized.slides[2].phraseMode).toBe("build-up");
+  });
+});
+
+describe("Motion Lyric Studio — Preserve Edits on Mode Switch & ProPresenter Refresh", () => {
+  it("preserves Inspector overrides, Hero words, canvas offsets, timeline timing, push-up markers, and totalDurationSec when switching phraseMode", () => {
+    const slide2 = generateSlideChoreography(
+      { uuid: "", groupName: "Verse 1", text: "Baris satu mulia\nBaris dua kudus" },
+      "worship-cinema-glow",
+      { phraseMode: "build-up", bpm: 80, seed: 5 }
+    );
+    slide2.totalDurationSec = 7.5;
+    slide2.phrases[0] = {
+      ...slide2.phrases[0],
+      startTime: 0.8,
+      duration: 2.1,
+      offsetX: 40,
+      offsetY: -22,
+      independent: true,
+      styleOverride: {
+        fontFamily: "Oswald",
+        fontSize: 132,
+        color: "#ffd166",
+        entranceType: "pop-slam",
+        easing: "elastic-overshoot",
+        effects: { glowIntensity: 28, rgbSplit: 6 }
+      },
+      words: slide2.phrases[0].words.map((w, i) =>
+        i === 2 ? { ...w, isHero: true, colorOverride: "#f43f5e", scaleOverride: 1.25 } : w
+      )
+    };
+    slide2.phrases[1] = {
+      ...slide2.phrases[1],
+      startTime: 3.1,
+      duration: 2.4,
+      offsetX: -18,
+      offsetY: 16
+    };
+
+    // build-up -> push-up -> sequential -> build-up (2-line slide: 100% lossless)
+    const toPush = switchSlidePhraseMode(slide2, "push-up", 0);
+    expect(toPush.selectedPhraseIdx).toBe(0);
+    expect(toPush.slide.phraseMode).toBe("push-up");
+    expect(toPush.slide.totalDurationSec).toBe(7.5);
+    expect(toPush.slide.phrases[0].startTime).toBe(0.8);
+    expect(toPush.slide.phrases[0].duration).toBe(2.1);
+    expect(toPush.slide.phrases[0].offsetX).toBe(40);
+    expect(toPush.slide.phrases[0].offsetY).toBe(-22);
+    expect(toPush.slide.phrases[0].independent).toBe(true);
+    expect(toPush.slide.phrases[0].styleOverride.fontFamily).toBe("Oswald");
+    expect(toPush.slide.phrases[0].styleOverride.fontSize).toBe(132);
+    expect(toPush.slide.phrases[0].styleOverride.effects.glowIntensity).toBe(28);
+    expect(toPush.slide.phrases[0].words[2].isHero).toBe(true);
+    expect(toPush.slide.phrases[0].words[2].colorOverride).toBe("#f43f5e");
+    expect(toPush.slide.phrases[0].words[2].scaleOverride).toBe(1.25);
+    expect(Number.isFinite(toPush.slide.phrases[0].pushUpAtSec)).toBe(true);
+    expect(toPush.slide.phrases[1].pushJoinPrev).toBe(false);
+
+    // Customize push-up marker & join, then round-trip push-up -> build-up -> push-up
+    toPush.slide.phrases[0].pushUpAtSec = 2.45;
+    toPush.slide.phrases[1].pushJoinPrev = true;
+    const backBuild = switchSlidePhraseMode(toPush.slide, "build-up", 1);
+    const backPush = switchSlidePhraseMode(backBuild.slide, "push-up", 1);
+    expect(backPush.selectedPhraseIdx).toBe(1);
+    expect(backPush.slide.phrases[0].pushUpAtSec).toBe(2.45);
+    expect(backPush.slide.phrases[1].pushJoinPrev).toBe(true);
+
+    // 4-line slide: build-up -> sequential -> build-up preserves line overrides, hero words, and timing
+    const slide4 = generateSlideChoreography(
+      { uuid: "", groupName: "Chorus", text: "Satu Yesus\nDua Tuhan\nTiga Raja\nEmpat Mulia" },
+      "worship-cinema-glow",
+      { phraseMode: "build-up", bpm: 80, seed: 9 }
+    );
+    slide4.totalDurationSec = 10.2;
+    slide4.phrases[0] = {
+      ...slide4.phrases[0],
+      startTime: 0.6,
+      duration: 1.8,
+      offsetX: 25,
+      independent: true,
+      styleOverride: { color: "#38bdf8", fontSize: 110 },
+      words: slide4.phrases[0].words.map((w, i) => (i === 1 ? { ...w, isHero: true } : w))
+    };
+    slide4.phrases[1] = { ...slide4.phrases[1], startTime: 2.2, duration: 2.0 };
+    slide4.phrases[2] = { ...slide4.phrases[2], startTime: 4.5, duration: 2.1 };
+    slide4.phrases[3] = { ...slide4.phrases[3], startTime: 6.8, duration: 2.2 };
+
+    const seq = switchSlidePhraseMode(slide4, "sequential", 2);
+    expect(seq.slide.phraseMode).toBe("sequential");
+    expect(seq.slide.phrases).toHaveLength(2);
+    expect(seq.selectedPhraseIdx).toBe(1);
+    expect(seq.slide.totalDurationSec).toBe(10.2);
+    expect(seq.slide.phrases[0].startTime).toBeCloseTo(0.6, 1);
+    expect(seq.slide.phrases[0].duration).toBeGreaterThanOrEqual(3.2);
+    expect(seq.slide.phrases[0].independent).toBe(true);
+    expect(seq.slide.phrases[0].styleOverride.color).toBe("#38bdf8");
+    expect(seq.slide.phrases[0].offsetX).toBe(25);
+    expect(seq.slide.phrases[0].words.some((w) => w.text === "Yesus" && w.isHero)).toBe(true);
+
+    const rebuiltBuild = switchSlidePhraseMode(seq.slide, "build-up", 1);
+    expect(rebuiltBuild.slide.phraseMode).toBe("build-up");
+    expect(rebuiltBuild.slide.phrases).toHaveLength(4);
+    expect(rebuiltBuild.selectedPhraseIdx).toBe(2);
+    expect(rebuiltBuild.slide.totalDurationSec).toBe(10.2);
+    expect(rebuiltBuild.slide.phrases[0].independent).toBe(true);
+    expect(rebuiltBuild.slide.phrases[0].styleOverride.color).toBe("#38bdf8");
+    expect(rebuiltBuild.slide.phrases[0].words.some((w) => w.text === "Yesus" && w.isHero)).toBe(true);
+    expect(rebuiltBuild.slide.phrases[2].startTime).toBeCloseTo(4.5, 1);
+  });
+
+  it("preserves timeline timing, Hero words, and push-up markers when ProPresenter text changes on refresh", () => {
+    const baseSlides = generateSongChoreography(
+      [{ uuid: "", groupName: "Verse 1", text: "Gita sorga bergema\nLahir Raja muliya" }],
+      "worship-cinema-glow",
+      { phraseMode: "push-up", bpm: 78 }
+    );
+    baseSlides[0].totalDurationSec = 8.4;
+    baseSlides[0].phrases[0] = {
+      ...baseSlides[0].phrases[0],
+      startTime: 0.75,
+      duration: 2.35,
+      pushUpAtSec: 2.65,
+      offsetX: 12,
+      independent: true,
+      styleOverride: { color: "#ffd166" },
+      words: baseSlides[0].phrases[0].words.map((w, i) =>
+        i === 0 ? { ...w, isHero: true, colorOverride: "#38bdf8" } : w
+      )
+    };
+    baseSlides[0].phrases[1] = {
+      ...baseSlides[0].phrases[1],
+      startTime: 3.1,
+      duration: 2.8,
+      pushJoinPrev: true,
+      words: baseSlides[0].phrases[1].words.map((w, i) =>
+        i === 2 ? { ...w, isHero: true, startTime: 4.9, duration: 0.9 } : w
+      )
+    };
+
+    const existingSong = {
+      songId: "gita",
+      title: "Gita Surga Bergema",
+      stylePackId: "worship-cinema-glow",
+      bpm: 78,
+      slides: baseSlides
+    };
+
+    const res = syncSlidesFromProPresenter(existingSong, [
+      { uuid: "", groupName: "Verse 1", text: "Gita sorga bergema\nLahir Raja mulia" }
+    ]);
+
+    expect(res.updatedCount).toBe(1);
+    const updated = res.slides[0];
+    expect(updated.totalDurationSec).toBe(8.4);
+    expect(updated.phrases[0].startTime).toBe(0.75);
+    expect(updated.phrases[0].duration).toBe(2.35);
+    expect(updated.phrases[0].pushUpAtSec).toBe(2.65);
+    expect(updated.phrases[0].offsetX).toBe(12);
+    expect(updated.phrases[0].independent).toBe(true);
+    expect(updated.phrases[0].styleOverride.color).toBe("#ffd166");
+    expect(updated.phrases[0].words[0].isHero).toBe(true);
+    expect(updated.phrases[0].words[0].colorOverride).toBe("#38bdf8");
+    expect(updated.phrases[1].startTime).toBe(3.1);
+    expect(updated.phrases[1].duration).toBe(2.8);
+    expect(updated.phrases[1].pushJoinPrev).toBe(true);
+    expect(updated.phrases[1].words[2].isHero).toBe(true);
+    expect(updated.phrases[1].words[2].startTime).toBe(4.9);
+  });
+
+  it("keeps edits attached to Slide 1 when it shifts to Slide 2 on refresh with empty ProPresenter UUIDs", () => {
+    // Real ProPresenter /v1/presentation/active returns NO slide UUIDs!
+    const baseSlides = generateSongChoreography(
+      [
+        { uuid: "", groupName: "Verse 1", text: "Gita sorga bergema\nLahir Raja mulia" },
+        { uuid: "", groupName: "Verse 1", text: "Damai dan sejahtera\nturun dalam dunia" }
+      ],
+      "worship-cinema-glow",
+      { bpm: 80 }
+    );
+    baseSlides[0].layoutMode = "stacked-poster";
+    baseSlides[0].typography = { ...baseSlides[0].typography, fontFamily: "Oswald", fontSize: 140, color: "#ffd166" };
+    baseSlides[0].totalDurationSec = 6.8;
+    baseSlides[0].audioStartSec = 14.2;
+    baseSlides[0].phrases[0] = {
+      ...baseSlides[0].phrases[0],
+      startTime: 0.9,
+      duration: 2.4,
+      offsetY: -30,
+      independent: true,
+      styleOverride: { color: "#f43f5e" }
+    };
+    baseSlides[0].renderState = {
+      status: "rendered",
+      webmPath: "slide1.webm",
+      movPath: "",
+      renderedSpecHash: "hash1"
+    };
+
+    const existingSong = {
+      songId: "gita-no-uuid",
+      title: "Gita Surga Bergema",
+      stylePackId: "worship-cinema-glow",
+      bpm: 80,
+      slides: baseSlides
+    };
+
+    // New Intro slide inserted at top -> edited old Slide 1 shifts to Slide 2 (index 1)
+    const incoming = [
+      { uuid: "", groupName: "Intro", text: "Selamat Hari Natal\nHaleluya" },
+      { uuid: "", groupName: "Verse 1", text: "Gita sorga bergema\nLahir Raja mulia" },
+      { uuid: "", groupName: "Verse 1", text: "Damai dan sejahtera\nturun dalam dunia" }
+    ];
+
+    const res = syncSlidesFromProPresenter(existingSong, incoming);
+    expect(res.addedCount).toBe(1);
+    expect(res.unchangedCount).toBe(2);
+    expect(res.updatedCount).toBe(0);
+    expect(res.matchedPrevIndices).toEqual([-1, 0, 1]);
+
+    // Slide 1 (new Intro) must NOT steal old Slide 1's edits
+    expect(res.slides[0].text).toBe("Selamat Hari Natal\nHaleluya");
+    expect(res.slides[0].layoutMode).not.toBe("stacked-poster");
+    expect(res.slides[0].typography.fontSize).not.toBe(140);
+    expect(res.slides[0].renderState.status).toBe("draft");
+
+    // Slide 2 (old Slide 1 shifted) keeps ALL edits & rendered cache intact
+    expect(res.slides[1].text).toBe("Gita sorga bergema\nLahir Raja mulia");
+    expect(res.slides[1].layoutMode).toBe("stacked-poster");
+    expect(res.slides[1].typography.fontFamily).toBe("Oswald");
+    expect(res.slides[1].typography.fontSize).toBe(140);
+    expect(res.slides[1].typography.color).toBe("#ffd166");
+    expect(res.slides[1].totalDurationSec).toBe(6.8);
+    expect(res.slides[1].audioStartSec).toBe(14.2);
+    expect(res.slides[1].phrases[0].startTime).toBe(0.9);
+    expect(res.slides[1].phrases[0].duration).toBe(2.4);
+    expect(res.slides[1].phrases[0].offsetY).toBe(-30);
+    expect(res.slides[1].phrases[0].independent).toBe(true);
+    expect(res.slides[1].phrases[0].styleOverride.color).toBe("#f43f5e");
+    expect(res.slides[1].renderState.status).toBe("rendered");
+    expect(res.slides[1].renderState.webmPath).toBe("slide1.webm");
+
+    // Every slideId must remain unique so live .webm cleanup never deletes shifted slides
+    const slideIds = res.slides.map((s) => s.slideId);
+    expect(new Set(slideIds).size).toBe(slideIds.length);
+  });
+
+  it("matches duplicate refrain slides in order, typo-edited shifted slides, and deleted top slides without UUIDs", () => {
+    // 1. Shifted by 2 slides with duplicate Verse 1 refrain (like real Gita Surga Bergema)
+    const dupBase = generateSongChoreography(
+      [
+        { uuid: "", groupName: "Verse 1", text: "Gita sorga bergema\nLahir Raja mulia" },
+        { uuid: "", groupName: "Verse 1", text: "Damai dan sejahtera\nturun dalam dunia" },
+        { uuid: "", groupName: "Verse 1", text: "Gita sorga bergema\nLahir Raja mulia" }
+      ],
+      "worship-cinema-glow"
+    );
+    dupBase[0].typography = { ...dupBase[0].typography, color: "#ffd166" };
+    dupBase[2].typography = { ...dupBase[2].typography, color: "#38bdf8" };
+    const dupRes = syncSlidesFromProPresenter(
+      { songId: "dup", stylePackId: "worship-cinema-glow", bpm: 80, slides: dupBase },
+      [
+        { uuid: "", groupName: "Intro", text: "Intro satu" },
+        { uuid: "", groupName: "Intro", text: "Intro dua" },
+        { uuid: "", groupName: "Verse 1", text: "Gita sorga bergema\nLahir Raja mulia" },
+        { uuid: "", groupName: "Verse 1", text: "Damai dan sejahtera\nturun dalam dunia" },
+        { uuid: "", groupName: "Verse 1", text: "Gita sorga bergema\nLahir Raja mulia" }
+      ]
+    );
+    expect(dupRes.addedCount).toBe(2);
+    expect(dupRes.unchangedCount).toBe(3);
+    expect(dupRes.slides[2].typography.color).toBe("#ffd166");
+    expect(dupRes.slides[4].typography.color).toBe("#38bdf8");
+
+    // 2. Slide 1 has typo fix AND shifts to Slide 2 when new Intro is inserted above
+    const typoBase = generateSongChoreography(
+      [{ uuid: "", groupName: "Verse 1", text: "Gita sorga bergema\nLahir Raja muliya" }],
+      "worship-cinema-glow"
+    );
+    typoBase[0].layoutMode = "editorial-left";
+    typoBase[0].typography = { ...typoBase[0].typography, fontSize: 128 };
+    const typoRes = syncSlidesFromProPresenter(
+      { songId: "typo", stylePackId: "worship-cinema-glow", bpm: 80, slides: typoBase },
+      [
+        { uuid: "", groupName: "Intro", text: "Pembukaan ibadah minggu" },
+        { uuid: "", groupName: "Verse 1", text: "Gita sorga bergema\nLahir Raja mulia" }
+      ]
+    );
+    expect(typoRes.addedCount).toBe(1);
+    expect(typoRes.updatedCount).toBe(1);
+    expect(typoRes.slides[0].layoutMode).not.toBe("editorial-left");
+    expect(typoRes.slides[1].layoutMode).toBe("editorial-left");
+    expect(typoRes.slides[1].typography.fontSize).toBe(128);
+
+    // 3. Deleting Slide 1 keeps Slide 2's edits on Slide 2 (now index 0)
+    const delBase = generateSongChoreography(
+      [
+        { uuid: "", groupName: "Verse 1", text: "Slide pertama dihapus" },
+        { uuid: "", groupName: "Verse 1", text: "Slide kedua tetap utuh" }
+      ],
+      "worship-cinema-glow"
+    );
+    delBase[0].typography = { ...delBase[0].typography, color: "#f43f5e" };
+    delBase[1].typography = { ...delBase[1].typography, color: "#34d399" };
+    const delRes = syncSlidesFromProPresenter(
+      { songId: "del", stylePackId: "worship-cinema-glow", bpm: 80, slides: delBase },
+      [{ uuid: "", groupName: "Verse 1", text: "Slide kedua tetap utuh" }]
+    );
+    expect(delRes.removedCount).toBe(1);
+    expect(delRes.unchangedCount).toBe(1);
+    expect(delRes.slides[0].typography.color).toBe("#34d399");
   });
 });

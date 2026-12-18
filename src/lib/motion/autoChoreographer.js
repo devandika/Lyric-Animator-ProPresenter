@@ -9,6 +9,7 @@ import {
   createDefaultSlideSpec,
   computeTextHash,
   normalizeLyricText,
+  normalizeLyricMatchKey,
   ENTRANCE_TYPES,
   RESOLUME_V2_ENTRANCE_TYPES
 } from "./motionSchema.js";
@@ -364,28 +365,756 @@ export function generateSongChoreography(slides, stylePackId, options = {}) {
   );
 }
 
+function clonePhraseStyleOverride(ov) {
+  if (!ov || typeof ov !== "object") return {};
+  return JSON.parse(JSON.stringify(ov));
+}
+
+function getDefaultPushUpAtSec(phrase) {
+  const start = Math.max(0, Number(phrase?.startTime ?? 0));
+  const dur = Math.max(0.2, Number(phrase?.duration ?? 1.2));
+  return Number((start + dur * 0.75).toFixed(2));
+}
+
+function rescaleWordsIntoWindow(words, startTime, duration) {
+  const list = Array.isArray(words) ? words : [];
+  if (list.length === 0) return list;
+  const safeStart = Math.max(0, Number(startTime) || 0);
+  const safeDur = Math.max(0.2, Number(duration) || 1.2);
+  const step = list.length > 1 ? (safeDur * 0.58) / (list.length - 1) : 0;
+  const wordAnimDur = Math.max(
+    0.18,
+    Math.min(safeDur, list.length === 1 ? safeDur : safeDur * 0.48)
+  );
+  return list.map((w, i) => ({
+    ...w,
+    startTime: Number((safeStart + i * step).toFixed(2)),
+    duration: Number(wordAnimDur.toFixed(2))
+  }));
+}
+
+function copyWordStyleProps(newWord, oldWord) {
+  return {
+    ...newWord,
+    isHero: Boolean(oldWord?.isHero),
+    colorOverride: oldWord?.colorOverride || "",
+    scaleOverride: Number.isFinite(Number(oldWord?.scaleOverride))
+      ? Number(oldWord.scaleOverride)
+      : 1
+  };
+}
+
+function mergePhraseWords(newWords, oldWords, targetStart, targetDur, preserveOldTiming = true) {
+  const nextList = Array.isArray(newWords) ? newWords : [];
+  const prevList = Array.isArray(oldWords) ? oldWords : [];
+  if (nextList.length === 0) return [];
+  if (prevList.length === 0) {
+    return rescaleWordsIntoWindow(nextList, targetStart, targetDur);
+  }
+
+  // Exact word-count match (e.g. typo fix / capitalization): preserve styles & word timings 1:1
+  if (nextList.length === prevList.length) {
+    return nextList.map((nw, i) => {
+      const ow = prevList[i];
+      const merged = copyWordStyleProps(nw, ow);
+      if (
+        preserveOldTiming &&
+        Number.isFinite(Number(ow?.startTime)) &&
+        Number.isFinite(Number(ow?.duration))
+      ) {
+        return {
+          ...merged,
+          startTime: Number(ow.startTime),
+          duration: Number(ow.duration)
+        };
+      }
+      return merged;
+    });
+  }
+
+  // Different word count: carry over Hero/color/scale flags by sequential token match, then rescale
+  let oldCursor = 0;
+  const styled = nextList.map((nw) => {
+    const key = cleanWordToken(nw.text);
+    if (!key) return nw;
+    for (let j = oldCursor; j < prevList.length; j++) {
+      if (cleanWordToken(prevList[j]?.text) === key) {
+        oldCursor = j + 1;
+        return copyWordStyleProps(nw, prevList[j]);
+      }
+    }
+    return nw;
+  });
+  return rescaleWordsIntoWindow(styled, targetStart, targetDur);
+}
+
+function applyPushUpDefaultsToPhrases(phrases, isPushUp) {
+  if (!isPushUp) return phrases;
+  return phrases.map((ph, idx) => {
+    const next = { ...ph };
+    if (idx < phrases.length - 1 && !Number.isFinite(Number(next.pushUpAtSec))) {
+      next.pushUpAtSec = getDefaultPushUpAtSec(next);
+    }
+    if (idx > 0 && typeof next.pushJoinPrev !== "boolean") {
+      next.pushJoinPrev = false;
+    }
+    return next;
+  });
+}
+
+function computePhrasesMinDuration(phrases) {
+  let maxEnd = 1.2;
+  for (const p of phrases || []) {
+    const end = Math.max(0, Number(p?.startTime ?? 0)) + Math.max(0.2, Number(p?.duration ?? 1.0));
+    if (end > maxEnd) maxEnd = end;
+  }
+  return Number((maxEnd + 0.3).toFixed(2));
+}
+
+function splitPhraseIntoLineEntries(phrase, phraseIdx) {
+  const lines = String(phrase?.text || "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return [];
+
+  const allWords = Array.isArray(phrase?.words) ? phrase.words : [];
+  const phStart = Math.max(0, Number(phrase?.startTime ?? 0));
+  const phDur = Math.max(0.25, Number(phrase?.duration ?? 1.2));
+  const phEnd = phStart + phDur;
+  const share = phDur / lines.length;
+
+  let wordCursor = 0;
+  return lines.map((lineText, localIdx) => {
+    let lineWords = allWords.filter((w) => (w?.lineIndex ?? 0) === localIdx);
+    if (lineWords.length === 0 && allWords.length > 0 && lines.length > 1) {
+      const tokenCount = lineText.split(/\s+/).filter(Boolean).length;
+      lineWords = allWords.slice(wordCursor, wordCursor + tokenCount);
+      wordCursor += tokenCount;
+    } else {
+      wordCursor += lineWords.length;
+    }
+
+    let lineStart = phStart + localIdx * share;
+    let lineEnd = localIdx === lines.length - 1 ? phEnd : phStart + (localIdx + 1) * share;
+    let wordsNeedRescale = false;
+    if (lines.length === 1) {
+      // Single-line phrase: trust the phrase bar's own startTime/duration directly
+      lineStart = phStart;
+      lineEnd = phEnd;
+      if (lineWords.length > 0) {
+        let minW = Infinity;
+        let maxW = -Infinity;
+        for (const w of lineWords) {
+          const ws = Number(w?.startTime);
+          const wd = Number(w?.duration);
+          if (Number.isFinite(ws)) {
+            if (ws < minW) minW = ws;
+            const we = ws + (Number.isFinite(wd) && wd > 0 ? wd : 0.28);
+            if (we > maxW) maxW = we;
+          }
+        }
+        if (
+          !Number.isFinite(minW) ||
+          !Number.isFinite(maxW) ||
+          minW < phStart - 0.05 ||
+          maxW > phEnd + 0.05
+        ) {
+          wordsNeedRescale = true;
+        }
+      }
+    } else if (lineWords.length > 0) {
+      let minW = Infinity;
+      let maxW = -Infinity;
+      for (const w of lineWords) {
+        const ws = Number(w?.startTime);
+        const wd = Number(w?.duration);
+        if (Number.isFinite(ws)) {
+          if (ws < minW) minW = ws;
+          const we = ws + (Number.isFinite(wd) && wd > 0 ? wd : 0.28);
+          if (we > maxW) maxW = we;
+        }
+      }
+      if (Number.isFinite(minW) && Number.isFinite(maxW) && maxW > minW) {
+        lineStart = Math.max(0, minW);
+        lineEnd = Math.max(lineStart + 0.25, maxW);
+      }
+    }
+
+    return {
+      lineText,
+      normKey: normalizeLyricMatchKey(lineText),
+      sourcePhraseIdx: phraseIdx,
+      sourcePhrase: phrase,
+      words: lineWords,
+      wordsNeedRescale,
+      lineStart: Number(lineStart.toFixed(2)),
+      lineEnd: Number(lineEnd.toFixed(2))
+    };
+  });
+}
+
+/**
+ * Switch a slide's phraseMode (build-up / sequential / push-up) WITHOUT wiping
+ * Inspector overrides, Hero words, canvas offsets, timeline timing, push-up markers,
+ * or Work Area totalDurationSec.
+ */
+export function switchSlidePhraseMode(slide, nextMode, selectedPhraseIdx = null) {
+  if (!slide) return { slide, selectedPhraseIdx: null };
+  const targetMode =
+    nextMode === "sequential" || nextMode === "push-up" ? nextMode : "build-up";
+  const prevMode = slide.phraseMode || "build-up";
+  const prevPhrases = Array.isArray(slide.phrases) ? slide.phrases : [];
+
+  if (prevMode === targetMode && prevPhrases.length > 0) {
+    return {
+      slide,
+      selectedPhraseIdx:
+        selectedPhraseIdx !== null && selectedPhraseIdx < prevPhrases.length
+          ? selectedPhraseIdx
+          : null
+    };
+  }
+
+  const rebuilt = buildSlidePhrases(slide.text, {
+    section: classifySongSection(slide.groupName),
+    bpm: slide.bpm,
+    phraseMode: targetMode,
+    staggerSec: slide.animation?.staggerSec
+  });
+
+  // Case 1: Same phrase layout (build-up <-> push-up, or any 1-2 line slide) -> 100% lossless
+  const sameStructure =
+    prevPhrases.length === rebuilt.phrases.length &&
+    prevPhrases.every(
+      (ph, idx) =>
+        normalizeLyricMatchKey(ph?.text || "") ===
+        normalizeLyricMatchKey(rebuilt.phrases[idx]?.text || "")
+    );
+
+  if (sameStructure) {
+    const nextPhrases = applyPushUpDefaultsToPhrases(prevPhrases, targetMode === "push-up");
+    const safeSel =
+      selectedPhraseIdx !== null &&
+      selectedPhraseIdx >= 0 &&
+      selectedPhraseIdx < nextPhrases.length
+        ? selectedPhraseIdx
+        : null;
+    return {
+      slide: {
+        ...slide,
+        phraseMode: targetMode,
+        phrases: nextPhrases
+      },
+      selectedPhraseIdx: safeSel
+    };
+  }
+
+  // Case 2: Grouping changed (3+ lines switching between 1-line and 2-line phrases)
+  const prevLines = [];
+  prevPhrases.forEach((ph, pIdx) => {
+    prevLines.push(...splitPhraseIntoLineEntries(ph, pIdx));
+  });
+
+  const rebuiltLineCounts = rebuilt.phrases.map(
+    (ph) =>
+      String(ph?.text || "")
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean).length || 1
+  );
+  const totalRebuiltLines = rebuiltLineCounts.reduce((a, b) => a + b, 0);
+
+  let nextPhrases;
+  let nextSelectedIdx = null;
+
+  if (prevLines.length === totalRebuiltLines && totalRebuiltLines > 0) {
+    let lineCursor = 0;
+    const oldPhraseToNewIdx = new Map();
+
+    nextPhrases = rebuilt.phrases.map((newPh, newIdx) => {
+      const count = rebuiltLineCounts[newIdx];
+      const slice = prevLines.slice(lineCursor, lineCursor + count);
+      lineCursor += count;
+
+      for (const entry of slice) {
+        if (!oldPhraseToNewIdx.has(entry.sourcePhraseIdx)) {
+          oldPhraseToNewIdx.set(entry.sourcePhraseIdx, newIdx);
+        }
+      }
+
+      const firstSrc = slice[0]?.sourcePhrase || null;
+      const indepSrc = slice.find((e) => e.sourcePhrase?.independent)?.sourcePhrase || null;
+      const startTime = Number(
+        Math.max(
+          0,
+          Number.isFinite(slice[0]?.lineStart)
+            ? slice[0].lineStart
+            : Number(newPh.startTime ?? 0.12)
+        ).toFixed(2)
+      );
+      let maxEnd = startTime + 0.5;
+      for (const e of slice) {
+        if (Number.isFinite(e.lineEnd) && e.lineEnd > maxEnd) maxEnd = e.lineEnd;
+      }
+      const duration = Number(Math.max(0.25, maxEnd - startTime).toFixed(2));
+
+      // Rebuild words keeping exact lineIndex, Hero flags, overrides, and timestamps
+      const mergedWords = [];
+      let flatWordIdx = 0;
+      slice.forEach((entry, localLineIdx) => {
+        if (entry.words.length > 0) {
+          const lineDur = Math.max(0.25, entry.lineEnd - entry.lineStart);
+          const sourceWords = entry.wordsNeedRescale
+            ? rescaleWordsIntoWindow(entry.words, entry.lineStart, lineDur)
+            : entry.words;
+          for (const w of sourceWords) {
+            mergedWords.push({
+              ...w,
+              id: `p${newIdx}-w${flatWordIdx++}`,
+              lineIndex: localLineIdx
+            });
+          }
+        } else {
+          const fallbackWords = (newPh.words || []).filter((w) => (w.lineIndex ?? 0) === localLineIdx);
+          const lineDur = Math.max(0.25, entry.lineEnd - entry.lineStart);
+          const rescaled = rescaleWordsIntoWindow(fallbackWords, entry.lineStart, lineDur);
+          for (const w of rescaled) {
+            mergedWords.push({
+              ...w,
+              id: `p${newIdx}-w${flatWordIdx++}`,
+              lineIndex: localLineIdx
+            });
+          }
+        }
+      });
+
+      const phraseOut = {
+        ...newPh,
+        startTime,
+        duration,
+        words: mergedWords.length > 0 ? mergedWords : newPh.words,
+        ...(Number.isFinite(Number(firstSrc?.offsetX)) ? { offsetX: Number(firstSrc.offsetX) } : {}),
+        ...(Number.isFinite(Number(firstSrc?.offsetY)) ? { offsetY: Number(firstSrc.offsetY) } : {}),
+        independent: Boolean(indepSrc),
+        styleOverride: indepSrc ? clonePhraseStyleOverride(indepSrc.styleOverride) : {}
+      };
+      return phraseOut;
+    });
+
+    if (selectedPhraseIdx !== null && oldPhraseToNewIdx.has(selectedPhraseIdx)) {
+      nextSelectedIdx = oldPhraseToNewIdx.get(selectedPhraseIdx);
+    }
+  } else {
+    nextPhrases = mergeRebuiltPhrasesWithPrevious(slide, rebuilt.phrases);
+    if (selectedPhraseIdx !== null && nextPhrases.length > 0) {
+      nextSelectedIdx = Math.min(Math.max(0, selectedPhraseIdx), nextPhrases.length - 1);
+    }
+  }
+
+  nextPhrases = applyPushUpDefaultsToPhrases(nextPhrases, targetMode === "push-up");
+  const prevTotal = Number(slide.totalDurationSec || 0);
+  const minNeeded = Math.min(30, computePhrasesMinDuration(nextPhrases));
+  const nextTotalDur = Math.max(prevTotal || Number(rebuilt.totalDurationSec || 4.5), minNeeded);
+
+  return {
+    slide: {
+      ...slide,
+      phraseMode: targetMode,
+      phrases: nextPhrases,
+      totalDurationSec: Number(nextTotalDur.toFixed(2))
+    },
+    selectedPhraseIdx: nextSelectedIdx
+  };
+}
+
+function getCharBigramDice(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  if (a.length < 2 || b.length < 2) return 0;
+  const counts = new Map();
+  for (let i = 0; i < a.length - 1; i++) {
+    const bg = a.slice(i, i + 2);
+    counts.set(bg, (counts.get(bg) || 0) + 1);
+  }
+  let overlap = 0;
+  for (let i = 0; i < b.length - 1; i++) {
+    const bg = b.slice(i, i + 2);
+    const c = counts.get(bg) || 0;
+    if (c > 0) {
+      overlap++;
+      counts.set(bg, c - 1);
+    }
+  }
+  return (2 * overlap) / (a.length - 1 + (b.length - 1));
+}
+
+function getTokenDice(aTokens, bTokens) {
+  if (!aTokens.length || !bTokens.length) return 0;
+  const counts = new Map();
+  for (const t of aTokens) counts.set(t, (counts.get(t) || 0) + 1);
+  let overlap = 0;
+  for (const t of bTokens) {
+    const c = counts.get(t) || 0;
+    if (c > 0) {
+      overlap++;
+      counts.set(t, c - 1);
+    }
+  }
+  return (2 * overlap) / (aTokens.length + bTokens.length);
+}
+
+function computeTextSimilarity(normA, normB) {
+  if (!normA || !normB) return 0;
+  if (normA === normB) return 1;
+  const tokA = normA.split(/\s+/).filter(Boolean);
+  const tokB = normB.split(/\s+/).filter(Boolean);
+  return Math.max(getTokenDice(tokA, tokB), getCharBigramDice(normA, normB));
+}
+
+function pairOrderedBucket(prevList, incList) {
+  const pLen = prevList.length;
+  const iLen = incList.length;
+  if (pLen === 0 || iLen === 0) return [];
+  if (pLen === iLen) {
+    return incList.map((incIdx, k) => [incIdx, prevList[k]]);
+  }
+
+  // Optimal order-preserving assignment minimizing sum(|prevIdx - incIdx|)
+  const matchPrevToInc = (aList, bList, swapped) => {
+    const A = aList.length;
+    const B = bList.length;
+    const dp = Array.from({ length: A + 1 }, () => new Array(B + 1).fill(Infinity));
+    const take = Array.from({ length: A + 1 }, () => new Array(B + 1).fill(false));
+    for (let j = 0; j <= B; j++) dp[0][j] = 0;
+
+    for (let i = 1; i <= A; i++) {
+      for (let j = i; j <= B; j++) {
+        const skipCost = dp[i][j - 1];
+        const takeCost = dp[i - 1][j - 1] + Math.abs(aList[i - 1] - bList[j - 1]);
+        if (takeCost <= skipCost) {
+          dp[i][j] = takeCost;
+          take[i][j] = true;
+        } else {
+          dp[i][j] = skipCost;
+        }
+      }
+    }
+
+    const pairs = [];
+    let i = A;
+    let j = B;
+    while (i > 0 && j > 0) {
+      if (take[i][j]) {
+        pairs.push(swapped ? [aList[i - 1], bList[j - 1]] : [bList[j - 1], aList[i - 1]]);
+        i--;
+        j--;
+      } else {
+        j--;
+      }
+    }
+    return pairs.reverse();
+  };
+
+  return pLen < iLen
+    ? matchPrevToInc(prevList, incList, false)
+    : matchPrevToInc(incList, prevList, true);
+}
+
+function matchByBucketKey(prevMeta, incMeta, matchedPrevForInc, usedPrev, keyFn) {
+  const prevBuckets = new Map();
+  prevMeta.forEach((m, i) => {
+    if (usedPrev.has(i)) return;
+    const k = keyFn(m);
+    if (!k) return;
+    if (!prevBuckets.has(k)) prevBuckets.set(k, []);
+    prevBuckets.get(k).push(i);
+  });
+
+  const incBuckets = new Map();
+  incMeta.forEach((m, i) => {
+    if (matchedPrevForInc[i] !== -1) return;
+    const k = keyFn(m);
+    if (!k || !prevBuckets.has(k)) return;
+    if (!incBuckets.has(k)) incBuckets.set(k, []);
+    incBuckets.get(k).push(i);
+  });
+
+  for (const [key, incList] of incBuckets.entries()) {
+    const prevList = prevBuckets.get(key);
+    const pairs = pairOrderedBucket(prevList, incList);
+    for (const [incIdx, prevIdx] of pairs) {
+      if (matchedPrevForInc[incIdx] === -1 && !usedPrev.has(prevIdx)) {
+        matchedPrevForInc[incIdx] = prevIdx;
+        usedPrev.add(prevIdx);
+      }
+    }
+  }
+}
+
+function matchIncomingSlidesToPrevious(prevSlides, nextIncoming) {
+  const matchedPrevForInc = new Array(nextIncoming.length).fill(-1);
+  const usedPrev = new Set();
+
+  const prevMeta = prevSlides.map((s) => {
+    const cleanText = normalizeLyricText(s?.text || "");
+    return {
+      uuid: String(s?.slideUuid || "").trim().toLowerCase(),
+      normGroup: String(s?.groupName || "").trim().toLowerCase(),
+      textHash: s?.textHash || computeTextHash(cleanText),
+      normKey: normalizeLyricMatchKey(cleanText)
+    };
+  });
+
+  const incMeta = nextIncoming.map((s) => {
+    const cleanText = normalizeLyricText(s?.text || "");
+    return {
+      uuid: String(s?.uuid || "").trim().toLowerCase(),
+      normGroup: String(s?.groupName || "").trim().toLowerCase(),
+      textHash: computeTextHash(cleanText),
+      normKey: normalizeLyricMatchKey(cleanText)
+    };
+  });
+
+  const prevUuids = new Set(prevMeta.map((m) => m.uuid).filter(Boolean));
+  const incomingUuids = new Set(incMeta.map((m) => m.uuid).filter(Boolean));
+
+  // Pass 1: Exact non-empty slide UUID
+  matchByBucketKey(prevMeta, incMeta, matchedPrevForInc, usedPrev, (m) => m.uuid);
+
+  // Pass 2: Exact (groupName, textHash) — handles shifted slides & duplicate refrains in order
+  matchByBucketKey(
+    prevMeta,
+    incMeta,
+    matchedPrevForInc,
+    usedPrev,
+    (m) => (m.normKey ? `${m.normGroup}::${m.textHash}` : "")
+  );
+
+  // Pass 3: Exact textHash ignoring groupName — handles moved/renamed groups
+  matchByBucketKey(
+    prevMeta,
+    incMeta,
+    matchedPrevForInc,
+    usedPrev,
+    (m) => (m.normKey ? m.textHash : "")
+  );
+
+  // Pass 4a: Normalized lyric text + groupName (punctuation/casing/line-break edits)
+  matchByBucketKey(
+    prevMeta,
+    incMeta,
+    matchedPrevForInc,
+    usedPrev,
+    (m) => (m.normKey ? `${m.normGroup}::${m.normKey}` : "")
+  );
+
+  // Pass 4b: Normalized lyric text ignoring groupName
+  matchByBucketKey(prevMeta, incMeta, matchedPrevForInc, usedPrev, (m) => m.normKey);
+
+  // Pass 5: High-similarity fuzzy text match (typo fixes even when slide shifted position)
+  const candidates = [];
+  for (let incIdx = 0; incIdx < incMeta.length; incIdx++) {
+    if (matchedPrevForInc[incIdx] !== -1) continue;
+    for (let prevIdx = 0; prevIdx < prevMeta.length; prevIdx++) {
+      if (usedPrev.has(prevIdx)) continue;
+      const sim = computeTextSimilarity(incMeta[incIdx].normKey, prevMeta[prevIdx].normKey);
+      if (sim < 0.55) continue;
+      const sameGroup =
+        incMeta[incIdx].normGroup && incMeta[incIdx].normGroup === prevMeta[prevIdx].normGroup;
+      const score =
+        sim + (sameGroup ? 0.08 : 0) - Math.min(0.08, Math.abs(incIdx - prevIdx) * 0.005);
+      candidates.push({ incIdx, prevIdx, score });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score || a.incIdx - b.incIdx || a.prevIdx - b.prevIdx);
+  for (const cand of candidates) {
+    if (matchedPrevForInc[cand.incIdx] === -1 && !usedPrev.has(cand.prevIdx)) {
+      matchedPrevForInc[cand.incIdx] = cand.prevIdx;
+      usedPrev.add(cand.prevIdx);
+    }
+  }
+
+  // Pass 6: Safe positional fallback only if BOTH sides are unclaimed and have no UUID conflict
+  for (let idx = 0; idx < incMeta.length; idx++) {
+    if (matchedPrevForInc[idx] !== -1) continue;
+    if (idx >= prevMeta.length || usedPrev.has(idx)) continue;
+    const prevConflict = prevMeta[idx].uuid && incomingUuids.has(prevMeta[idx].uuid);
+    const incConflict = incMeta[idx].uuid && prevUuids.has(incMeta[idx].uuid);
+    if (!prevConflict && !incConflict) {
+      matchedPrevForInc[idx] = idx;
+      usedPrev.add(idx);
+    }
+  }
+
+  return { matchedPrevForInc, usedPrev };
+}
+
+function mergeRebuiltPhrasesWithPrevious(prevSlide, rebuiltPhrases) {
+  const prevPhrases = Array.isArray(prevSlide?.phrases) ? prevSlide.phrases : [];
+  const nextList = Array.isArray(rebuiltPhrases) ? rebuiltPhrases : [];
+  if (prevPhrases.length === 0) return nextList;
+
+  const matchedOldForNew = new Array(nextList.length).fill(-1);
+  const usedOld = new Set();
+
+  const oldNorms = prevPhrases.map((p) => normalizeLyricMatchKey(p?.text || ""));
+  const newNorms = nextList.map((p) => normalizeLyricMatchKey(p?.text || ""));
+
+  // 1. Exact normalized phrase text match (protects lines when a line is inserted above)
+  for (let ni = 0; ni < nextList.length; ni++) {
+    if (!newNorms[ni]) continue;
+    for (let oi = 0; oi < prevPhrases.length; oi++) {
+      if (usedOld.has(oi)) continue;
+      if (newNorms[ni] === oldNorms[oi]) {
+        matchedOldForNew[ni] = oi;
+        usedOld.add(oi);
+        break;
+      }
+    }
+  }
+
+  // 2. Fuzzy phrase match (typo fixes or split 1-line -> 2-line; tie-break favors earlier index)
+  const phCands = [];
+  for (let ni = 0; ni < nextList.length; ni++) {
+    if (matchedOldForNew[ni] !== -1) continue;
+    for (let oi = 0; oi < prevPhrases.length; oi++) {
+      if (usedOld.has(oi)) continue;
+      const sim = computeTextSimilarity(newNorms[ni], oldNorms[oi]);
+      if (sim >= 0.45) {
+        phCands.push({ ni, oi, sim });
+      }
+    }
+  }
+  phCands.sort((a, b) => b.sim - a.sim || a.ni - b.ni || a.oi - b.oi);
+  for (const c of phCands) {
+    if (matchedOldForNew[c.ni] === -1 && !usedOld.has(c.oi)) {
+      matchedOldForNew[c.ni] = c.oi;
+      usedOld.add(c.oi);
+    }
+  }
+
+  // 3. Positional fallback for unclaimed phrases
+  for (let ni = 0; ni < nextList.length; ni++) {
+    if (matchedOldForNew[ni] !== -1) continue;
+    if (ni < prevPhrases.length && !usedOld.has(ni)) {
+      matchedOldForNew[ni] = ni;
+      usedOld.add(ni);
+    }
+  }
+
+  const allOldWords = [];
+  prevPhrases.forEach((p) => {
+    for (const w of p?.words || []) allOldWords.push(w);
+  });
+  const usedPoolIndices = new Set();
+
+  let lastPlacedEnd = 0;
+  const merged = nextList.map((newPh, pIdx) => {
+    const oldIdx = matchedOldForNew[pIdx];
+    const oldPh = oldIdx >= 0 ? prevPhrases[oldIdx] : null;
+
+    if (!oldPh) {
+      const nextStart =
+        pIdx > 0 && lastPlacedEnd > Number(newPh.startTime ?? 0)
+          ? Number((lastPlacedEnd + 0.12).toFixed(2))
+          : Number(newPh.startTime ?? 0.12);
+      const nextDur = Math.max(0.25, Number(newPh.duration ?? 1.2));
+      const styledWords = (newPh.words || []).map((nw) => {
+        const key = cleanWordToken(nw.text);
+        if (!key) return nw;
+        const poolIdx = allOldWords.findIndex(
+          (ow, i) => !usedPoolIndices.has(i) && cleanWordToken(ow?.text) === key
+        );
+        if (poolIdx >= 0) {
+          usedPoolIndices.add(poolIdx);
+          return copyWordStyleProps(nw, allOldWords[poolIdx]);
+        }
+        return nw;
+      });
+      lastPlacedEnd = Math.max(lastPlacedEnd, nextStart + nextDur);
+      return {
+        ...newPh,
+        startTime: nextStart,
+        duration: nextDur,
+        words: rescaleWordsIntoWindow(styledWords, nextStart, nextDur)
+      };
+    }
+
+    const startTime = Number.isFinite(Number(oldPh.startTime))
+      ? Math.max(0, Number(oldPh.startTime))
+      : Number(newPh.startTime ?? 0.12);
+    const duration =
+      Number.isFinite(Number(oldPh.duration)) && Number(oldPh.duration) > 0
+        ? Math.max(0.25, Number(oldPh.duration))
+        : Math.max(0.25, Number(newPh.duration ?? 1.2));
+
+    const mergedWords = mergePhraseWords(newPh.words, oldPh.words, startTime, duration, true);
+    lastPlacedEnd = Math.max(lastPlacedEnd, startTime + duration);
+
+    const out = {
+      ...newPh,
+      startTime: Number(startTime.toFixed(2)),
+      duration: Number(duration.toFixed(2)),
+      words: mergedWords,
+      ...(Number.isFinite(Number(oldPh.offsetX)) ? { offsetX: Number(oldPh.offsetX) } : {}),
+      ...(Number.isFinite(Number(oldPh.offsetY)) ? { offsetY: Number(oldPh.offsetY) } : {}),
+      ...(oldPh.independent
+        ? {
+            independent: true,
+            styleOverride: clonePhraseStyleOverride(oldPh.styleOverride)
+          }
+        : {}),
+      ...(Number.isFinite(Number(oldPh.pushUpAtSec)) && pIdx < nextList.length - 1
+        ? { pushUpAtSec: Number(oldPh.pushUpAtSec) }
+        : {}),
+      ...(typeof oldPh.pushJoinPrev === "boolean" && pIdx > 0
+        ? { pushJoinPrev: oldPh.pushJoinPrev }
+        : {})
+    };
+    return out;
+  });
+
+  return applyPushUpDefaultsToPhrases(merged, prevSlide?.phraseMode === "push-up");
+}
+
+function allocateUniqueSlideId(preferred, fallbackIdx, usedSlideIds) {
+  const base = String(preferred || "").trim() || `slide-${fallbackIdx + 1}`;
+  if (!usedSlideIds.has(base)) {
+    usedSlideIds.add(base);
+    return base;
+  }
+  let suffix = 2;
+  while (usedSlideIds.has(`${base}-${suffix}`)) {
+    suffix++;
+  }
+  const uniqueId = `${base}-${suffix}`;
+  usedSlideIds.add(uniqueId);
+  return uniqueId;
+}
+
 /**
  * Non-destructive ProPresenter slide sync:
- * - Unchanged slides remain 100% untouched (styles, timeline, WebM cache).
- * - Edited slides (e.g., 1 line split into 2 lines or typo fixed) preserve ALL
- *   slide-level edits (typography, layout, animation, effects, idle, transform,
- *   audioStartSec, duration) while rebuilding only `phrases` for the new text.
- * - New slides inherit the song's stylePackId & bpm.
+ * - Matches by UUID first, then text/group (exact, renamed group, normalized, fuzzy),
+ *   so shifting/inserting/deleting slides preserves edits even when ProPresenter sends NO slide UUIDs.
+ * - Unchanged slides remain 100% untouched (styles, timeline, WebM cache, slideId).
+ * - Edited slides preserve ALL slide-level edits AND phrase timeline timings, Hero words,
+ *   canvas offsets, Sendiri overrides, and push-up markers.
+ * - New slides inherit the song's stylePackId & bpm with guaranteed unique slideIds.
  */
 export function syncSlidesFromProPresenter(existingSong, incomingSlides = []) {
   const prevSlides = Array.isArray(existingSong?.slides) ? existingSong.slides : [];
   const nextIncoming = Array.isArray(incomingSlides) ? incomingSlides : [];
-  const usedPrevIndices = new Set();
 
-  // First reserve exact UUID matches so shifted indices don't steal another slide's UUID
-  const uuidToPrevIdx = new Map();
-  prevSlides.forEach((s, i) => {
-    const u = String(s?.slideUuid || "").toLowerCase();
-    if (u && !uuidToPrevIdx.has(u)) uuidToPrevIdx.set(u, i);
-  });
-  const incomingUuids = new Set(
-    nextIncoming.map((p) => String(p?.uuid || "").toLowerCase()).filter(Boolean)
-  );
+  const { matchedPrevForInc, usedPrev } = matchIncomingSlidesToPrevious(prevSlides, nextIncoming);
+
+  // Reserve existing slideIds of all matched slides so newly added slides never collide
+  const usedSlideIds = new Set();
+  for (const prevIdx of matchedPrevForInc) {
+    if (prevIdx >= 0 && prevSlides[prevIdx]?.slideId) {
+      usedSlideIds.add(String(prevSlides[prevIdx].slideId));
+    }
+  }
 
   let unchangedCount = 0;
   let updatedCount = 0;
@@ -393,37 +1122,29 @@ export function syncSlidesFromProPresenter(existingSong, incomingSlides = []) {
 
   const syncedSlides = nextIncoming.map((pSlide, idx) => {
     const pUuid = String(pSlide?.uuid || "").toLowerCase();
-    let matchedIdx = -1;
-    if (pUuid && uuidToPrevIdx.has(pUuid) && !usedPrevIndices.has(uuidToPrevIdx.get(pUuid))) {
-      matchedIdx = uuidToPrevIdx.get(pUuid);
-    } else if (
-      idx < prevSlides.length &&
-      !usedPrevIndices.has(idx) &&
-      (!prevSlides[idx]?.slideUuid || !incomingUuids.has(String(prevSlides[idx].slideUuid).toLowerCase()))
-    ) {
-      matchedIdx = idx;
-    }
-
+    const matchedIdx = matchedPrevForInc[idx];
     const prevSlide = matchedIdx >= 0 ? prevSlides[matchedIdx] : null;
-    if (matchedIdx >= 0) usedPrevIndices.add(matchedIdx);
 
     const cleanText = normalizeLyricText(pSlide?.text || "");
     const newTextHash = computeTextHash(cleanText);
-    const nextGroupName = String(pSlide?.groupName || prevSlide?.groupName || "Verse").trim() || "Verse";
+    const nextGroupName =
+      String(pSlide?.groupName || prevSlide?.groupName || "Verse").trim() || "Verse";
     const nextLabel = String(pSlide?.label || "").trim();
 
-    if (prevSlide && prevSlide.textHash === newTextHash) {
-      unchangedCount++;
-      return {
-        ...prevSlide,
-        index: idx,
-        slideUuid: pUuid || prevSlide.slideUuid || "",
-        groupName: nextGroupName,
-        label: nextLabel
-      };
-    }
-
     if (prevSlide) {
+      const prevTextHash = prevSlide.textHash || computeTextHash(prevSlide.text || "");
+      if (prevTextHash === newTextHash) {
+        unchangedCount++;
+        return {
+          ...prevSlide,
+          index: idx,
+          slideUuid: pUuid || prevSlide.slideUuid || "",
+          groupName: nextGroupName,
+          label: nextLabel,
+          textHash: newTextHash
+        };
+      }
+
       updatedCount++;
       const rebuilt = buildSlidePhrases(cleanText, {
         section: classifySongSection(nextGroupName),
@@ -431,24 +1152,10 @@ export function syncSlidesFromProPresenter(existingSong, incomingSlides = []) {
         phraseMode: prevSlide.phraseMode || "build-up",
         staggerSec: prevSlide.animation?.staggerSec
       });
-      const prevPhrases = Array.isArray(prevSlide.phrases) ? prevSlide.phrases : [];
-      const mergedPhrases = rebuilt.phrases.map((newPh, pIdx) => {
-        const oldPh = prevPhrases[pIdx];
-        if (!oldPh) return newPh;
-        return {
-          ...newPh,
-          ...(Number.isFinite(Number(oldPh.offsetX)) ? { offsetX: Number(oldPh.offsetX) } : {}),
-          ...(Number.isFinite(Number(oldPh.offsetY)) ? { offsetY: Number(oldPh.offsetY) } : {}),
-          ...(oldPh.independent
-            ? {
-                independent: true,
-                styleOverride: oldPh.styleOverride ? JSON.parse(JSON.stringify(oldPh.styleOverride)) : {}
-              }
-            : {})
-        };
-      });
-
+      const mergedPhrases = mergeRebuiltPhrasesWithPrevious(prevSlide, rebuilt.phrases);
+      const minMergedDur = Math.min(30, computePhrasesMinDuration(mergedPhrases));
       const wasRendered = prevSlide.renderState?.status === "rendered";
+
       return {
         ...prevSlide,
         index: idx,
@@ -460,7 +1167,8 @@ export function syncSlidesFromProPresenter(existingSong, incomingSlides = []) {
         phrases: mergedPhrases,
         totalDurationSec: Math.max(
           Number(prevSlide.totalDurationSec || 0),
-          Number(rebuilt.totalDurationSec || 4.5)
+          Number(rebuilt.totalDurationSec || 4.5),
+          minMergedDur
         ),
         renderState: {
           ...(prevSlide.renderState || {}),
@@ -470,19 +1178,21 @@ export function syncSlidesFromProPresenter(existingSong, incomingSlides = []) {
     }
 
     addedCount++;
+    const uniqueSlideId = allocateUniqueSlideId(pUuid || "", idx, usedSlideIds);
     return generateSlideChoreography(
-      { ...pSlide, index: idx },
+      { ...pSlide, slideId: uniqueSlideId, index: idx },
       existingSong?.stylePackId || "worship-cinema-glow",
       { bpm: existingSong?.bpm || 80 }
     );
   });
 
-  const removedCount = Math.max(0, prevSlides.length - usedPrevIndices.size);
+  const removedCount = Math.max(0, prevSlides.length - usedPrev.size);
   return {
     slides: syncedSlides,
     unchangedCount,
     updatedCount,
     addedCount,
-    removedCount
+    removedCount,
+    matchedPrevIndices: matchedPrevForInc
   };
 }
