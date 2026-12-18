@@ -748,6 +748,12 @@ export function ProPresenterLiveApp() {
 
   useEffect(() => {
     window.electronAPI?.motionStudio?.setStudioMode?.(showMotionStudio);
+    if (!showMotionStudio) {
+      setFailedMotionUrl("");
+      window.electronAPI?.motionStudio?.getLiveIndex?.().then((idx) => {
+        if (idx) setMotionLiveIndex(idx);
+      });
+    }
     return () => {
       if (showMotionStudio) {
         window.electronAPI?.motionStudio?.setStudioMode?.(false);
@@ -785,7 +791,7 @@ export function ProPresenterLiveApp() {
       enabled && textVal && !isScriptureSlide(textVal)
         ? resolveMotionClipFromIndex(liveIdx, {
             slideUuid: slideUuidVal || meta.cueUuid || meta.currSlideUuid || "",
-            presentationUuid: meta.presentationUuid || "",
+            presentationUuid: meta.presentationUuid || meta.presentationId || "",
             presentationName: meta.presentationName || "",
             slideIndex: effectiveSlideIndex,
             text: textVal
@@ -803,7 +809,7 @@ export function ProPresenterLiveApp() {
       enabled && nextCand
         ? resolveMotionClipFromIndex(liveIdx, {
             slideUuid: meta.afterSlide?.uuid || "",
-            presentationUuid: meta.presentationUuid || "",
+            presentationUuid: meta.presentationUuid || meta.presentationId || "",
             presentationName: meta.presentationName || "",
             slideIndex: effectiveSlideIndex >= 0 ? effectiveSlideIndex + 1 : -1,
             text: nextCand
@@ -1156,7 +1162,7 @@ export function ProPresenterLiveApp() {
     motionLyricEnabled && displaySlideText && !isScriptureSlide(displaySlideText)
       ? resolveMotionClipFromIndex(motionLiveIndex, {
           slideUuid: proMeta.cueUuid || proMeta.currSlideUuid || "",
-          presentationUuid: proMeta.presentationUuid || "",
+          presentationUuid: proMeta.presentationUuid || proMeta.presentationId || "",
           presentationName: proMeta.presentationName || "",
           slideIndex: activeSlideIndexZeroBased,
           text: displaySlideText
@@ -1175,7 +1181,7 @@ export function ProPresenterLiveApp() {
     motionLyricEnabled && nextCandidateText
       ? resolveMotionClipFromIndex(motionLiveIndex, {
           slideUuid: proMeta.afterSlide?.uuid || "",
-          presentationUuid: proMeta.presentationUuid || "",
+          presentationUuid: proMeta.presentationUuid || proMeta.presentationId || "",
           presentationName: proMeta.presentationName || "",
           slideIndex: activeSlideIndexZeroBased >= 0 ? activeSlideIndexZeroBased + 1 : -1,
           text: nextCandidateText

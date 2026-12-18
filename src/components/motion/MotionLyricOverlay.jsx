@@ -241,22 +241,33 @@ export function MotionLyricOverlay({ activeClip, nextClip, onPlaybackError = nul
       return updated;
     });
 
-    if (newUid) {
-      let raf2 = 0;
-      const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => {
-          setLayers((curr) =>
-            curr.map((l) => (l.uid === newUid && l.phase === "entering" ? { ...l, phase: "active" } : l))
-          );
-        });
-      });
-      return () => {
-        cancelAnimationFrame(raf1);
-        if (raf2) cancelAnimationFrame(raf2);
-      };
-    }
     return undefined;
   }, [currentIdentity]);
+
+  // Separate effect keyed on entering layer UIDs so StrictMode double-invoke
+  // or rapid updates can never strand a layer at phase="entering" (opacity: 0).
+  const enteringKey = layers
+    .filter((l) => l.phase === "entering")
+    .map((l) => l.uid)
+    .join(",");
+
+  useEffect(() => {
+    if (!enteringKey) return undefined;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setLayers((curr) =>
+          curr.some((l) => l.phase === "entering")
+            ? curr.map((l) => (l.phase === "entering" ? { ...l, phase: "active" } : l))
+            : curr
+        );
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, [enteringKey]);
 
   useEffect(() => {
     return () => {

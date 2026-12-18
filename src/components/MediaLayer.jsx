@@ -63,12 +63,18 @@ function MediaSlotItem({ slot, onReady, onSettled }) {
     }
   }, []);
 
-  // Explicitly release Chromium's media decoder pipeline only when slot unmounts or switches to thumb
+  // Explicitly release Chromium's media decoder pipeline only when the video element actually detaches
+  // (guarding with isConnected inside a microtask prevents React StrictMode from stripping `src`).
   useEffect(() => {
     if (effectiveType !== "video") return undefined;
     const videoEl = mediaElRef.current;
     return () => {
-      releaseVideoElement(videoEl);
+      if (!videoEl) return;
+      queueMicrotask(() => {
+        if (!videoEl.isConnected) {
+          releaseVideoElement(videoEl);
+        }
+      });
     };
   }, [effectiveUrl, effectiveType]);
 
@@ -225,6 +231,9 @@ function MediaSlotItem({ slot, onReady, onSettled }) {
       return () => {
         canceled = true;
         clearTimeout(fallback);
+        if (!finished && animPhaseStartedRef.current === "entering") {
+          animPhaseStartedRef.current = "";
+        }
         cancelActiveAnim();
       };
     }
@@ -283,6 +292,9 @@ function MediaSlotItem({ slot, onReady, onSettled }) {
       return () => {
         canceled = true;
         clearTimeout(fallback);
+        if (!finished && animPhaseStartedRef.current === "exiting") {
+          animPhaseStartedRef.current = "";
+        }
         cancelActiveAnim();
       };
     }
