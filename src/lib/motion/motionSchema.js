@@ -114,7 +114,8 @@ export const LAYOUT_MODES = [
   { id: "anchor-swap", label: "Anchor + Hero Contrast" },
   { id: "playful-tilt", label: "Playful Organic Tilt" },
   { id: "vertical-list", label: "Vertical Condensed Stack" },
-  { id: "split-matte", label: "Track Matte Split" }
+  { id: "split-matte", label: "Track Matte Split" },
+  { id: "editorial-right", label: "Editorial Rata Kanan" }
 ];
 
 export const ENTRANCE_TYPES = [
@@ -133,6 +134,24 @@ export const ENTRANCE_TYPES = [
   { id: "outline-ignite", label: "Outline to Solid Ignite" },
   { id: "glitch-block-reveal", label: "Scanline Glitch Block" },
   { id: "italic-expand", label: "Italic Squash Expand" }
+];
+
+export const RESOLUME_V2_ENTRANCE_TYPES = [
+  { id: "word-fade-clean", label: "Clean Linear Fade" },
+  { id: "flip-y-swap", label: "3D Y-Flip Word Swap" },
+  { id: "slit-scan-waterfall", label: "Slit-Scan Waterfall Drop" },
+  { id: "rgb-scanline-stretch", label: "RGB Scanline Stretch" },
+  { id: "camera-slam-zoom", label: "Camera Slam 3.5x → 1x" },
+  { id: "wireframe-slit-mask", label: "Wireframe Slit Mask" },
+  { id: "bubble-pop-grow", label: "Bubble Pop Grow" },
+  { id: "brush-sweep-accent", label: "Accent Edge Sweep Fill" },
+  { id: "z-tunnel-zoom", label: "3D Z-Tunnel Zoom" },
+  { id: "diagonal-shatter-in", label: "Diagonal Shatter In" },
+  { id: "diamond-wire-ring", label: "Diamond Wireframe Ring" },
+  { id: "inverted-box-strobe", label: "Inverted Box Strobe" },
+  { id: "cel-swoosh-type", label: "Cel Swoosh Type-On" },
+  { id: "outline-wave-fill", label: "Outline to Fill Wave" },
+  { id: "saber-particle-outline", label: "Neon Outline & Beam Flare" }
 ];
 
 export const EASING_TYPES = [
@@ -213,7 +232,7 @@ export function createDefaultSlideSpec({
       animDurationSec: 0.65
     },
     effects: {
-      glowIntensity: 24,
+      glowIntensity: 10,
       glowColor: "#ffffff",
       rgbSplit: 2.5,
       turbulenceAmount: 0,

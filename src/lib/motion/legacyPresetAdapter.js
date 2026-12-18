@@ -114,6 +114,8 @@ export function computeStaggerWeight(idx, total, order = "forward") {
       const hashed = Math.sin((idx + 1) * 12.9898) * 43758.5453;
       return hashed - Math.floor(hashed);
     }
+    case "simultaneous":
+      return 0;
     case "forward":
     default:
       return norm;

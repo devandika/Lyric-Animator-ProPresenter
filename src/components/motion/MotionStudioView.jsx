@@ -5,6 +5,7 @@ import { FavoriteSelect } from "../FavoriteSelect";
 import {
   LAYOUT_MODES,
   ENTRANCE_TYPES,
+  RESOLUME_V2_ENTRANCE_TYPES,
   EASING_TYPES,
   IDLE_TYPES,
   computeTextHash,
@@ -13,7 +14,7 @@ import {
   findMatchingVersePositionSlides,
   applySlideSettingsToTarget
 } from "../../lib/motion/motionSchema";
-import { MOTION_STYLE_PACKS } from "../../lib/motion/stylePacks";
+import { MOTION_STYLE_PACKS, RESOLUME_V2_STYLE_PACKS } from "../../lib/motion/stylePacks";
 import {
   generateSlideChoreography,
   generateSongChoreography,
@@ -2092,13 +2093,13 @@ export function MotionStudioView({ onBack = null } = {}) {
 
     // Curated visual effect combos so every re-roll looks genuinely distinct & polished
     const effectPresets = [
-      { glowIntensity: 32, rgbSplit: 2.5, turbulenceAmount: 0, motionBlur: 0.3, sheenIntensity: 0.35, echoCount: 0, lightRays: 0, accentSparks: 0 },
-      { glowIntensity: 18, rgbSplit: 5.5, turbulenceAmount: 0, motionBlur: 0.45, sheenIntensity: 0, echoCount: 3, lightRays: 0, accentSparks: 0.4 },
-      { glowIntensity: 42, rgbSplit: 1.5, turbulenceAmount: 0, motionBlur: 0.2, sheenIntensity: 0.6, echoCount: 0, lightRays: 0, accentSparks: 0.35 },
-      { glowIntensity: 12, rgbSplit: 0, turbulenceAmount: 14, motionBlur: 0.35, sheenIntensity: 0.25, echoCount: 0, lightRays: 0, accentSparks: 0 },
-      { glowIntensity: 26, rgbSplit: 4.0, turbulenceAmount: 0, motionBlur: 0.5, sheenIntensity: 0.5, echoCount: 0, lightRays: 0, accentSparks: 0.55 },
-      { glowIntensity: 8, rgbSplit: 0, turbulenceAmount: 0, motionBlur: 0.15, sheenIntensity: 0.7, echoCount: 0, lightRays: 0, accentSparks: 0 },
-      { glowIntensity: 36, rgbSplit: 3.0, turbulenceAmount: 8, motionBlur: 0.4, sheenIntensity: 0, echoCount: 3, lightRays: 0, accentSparks: 0.25 }
+      { glowIntensity: 13, rgbSplit: 2.5, turbulenceAmount: 0, motionBlur: 0.3, sheenIntensity: 0.35, echoCount: 0, lightRays: 0, accentSparks: 0 },
+      { glowIntensity: 7, rgbSplit: 5.5, turbulenceAmount: 0, motionBlur: 0.45, sheenIntensity: 0, echoCount: 3, lightRays: 0, accentSparks: 0.4 },
+      { glowIntensity: 17, rgbSplit: 1.5, turbulenceAmount: 0, motionBlur: 0.2, sheenIntensity: 0.6, echoCount: 0, lightRays: 0, accentSparks: 0.35 },
+      { glowIntensity: 5, rgbSplit: 0, turbulenceAmount: 14, motionBlur: 0.35, sheenIntensity: 0.25, echoCount: 0, lightRays: 0, accentSparks: 0 },
+      { glowIntensity: 10, rgbSplit: 4.0, turbulenceAmount: 0, motionBlur: 0.5, sheenIntensity: 0.5, echoCount: 0, lightRays: 0, accentSparks: 0.55 },
+      { glowIntensity: 3, rgbSplit: 0, turbulenceAmount: 0, motionBlur: 0.15, sheenIntensity: 0.7, echoCount: 0, lightRays: 0, accentSparks: 0 },
+      { glowIntensity: 14, rgbSplit: 3.0, turbulenceAmount: 8, motionBlur: 0.4, sheenIntensity: 0, echoCount: 3, lightRays: 0, accentSparks: 0.25 }
     ];
     const pickedFx = pickRandom(effectPresets);
 
@@ -2811,6 +2812,11 @@ export function MotionStudioView({ onBack = null } = {}) {
       itemsById[p.id] = item;
       if (!byCat.has(p.category)) byCat.set(p.category, { id: p.category, label: p.category });
     }
+    for (const p of RESOLUME_V2_STYLE_PACKS) {
+      const item = { id: p.id, name: p.name, category: p.category };
+      itemsById[p.id] = item;
+      if (!byCat.has(p.category)) byCat.set(p.category, { id: p.category, label: p.category });
+    }
     return { categories: [...byCat.values()], itemsById };
   }, []);
 
@@ -2838,10 +2844,16 @@ export function MotionStudioView({ onBack = null } = {}) {
   }, [allFontOptions]);
 
   const entranceSelectData = useMemo(() => {
-    const categories = [{ id: "motion-studio", label: "🎬 Motion Studio (15 Efek Khusus)" }];
+    const categories = [
+      { id: "motion-studio", label: "🎬 Motion Studio (15 Efek Khusus)" },
+      { id: "resolume-v2", label: "✨ Efek V2 — Frame-by-Frame (15)" }
+    ];
     const itemsById = {};
     for (const t of ENTRANCE_TYPES) {
       itemsById[t.id] = { id: t.id, name: t.label, category: "motion-studio" };
+    }
+    for (const t of RESOLUME_V2_ENTRANCE_TYPES) {
+      itemsById[t.id] = { id: t.id, name: t.label, category: "resolume-v2" };
     }
     for (const grp of GROUPED_LEGACY_ENTRANCES) {
       categories.push({ id: grp.categoryId, label: grp.categoryLabel });
@@ -4420,7 +4432,7 @@ export function MotionStudioView({ onBack = null } = {}) {
                         <EditableNumberValue
                           value={effectiveEffects?.rgbSplit ?? 0}
                           min={0}
-                          max={14}
+                          max={24}
                           step={0.5}
                           decimals={1}
                           unit="px"
@@ -4431,7 +4443,7 @@ export function MotionStudioView({ onBack = null } = {}) {
                         className="ms-range"
                         type="range"
                         min={0}
-                        max={14}
+                        max={24}
                         step={0.5}
                         value={effectiveEffects?.rgbSplit ?? 0}
                         onChange={(e) => updateTargetEffects({ rgbSplit: Number(e.target.value) })}

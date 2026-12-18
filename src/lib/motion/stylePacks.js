@@ -38,7 +38,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.85
     },
     effects: {
-      glowIntensity: 36,
+      glowIntensity: 14,
       glowColor: "#e0f2fe",
       rgbSplit: 3,
       turbulenceAmount: 0,
@@ -94,7 +94,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.45
     },
     effects: {
-      glowIntensity: 8,
+      glowIntensity: 3,
       glowColor: "#ffffff",
       rgbSplit: 0,
       turbulenceAmount: 0,
@@ -150,7 +150,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.38
     },
     effects: {
-      glowIntensity: 26,
+      glowIntensity: 10,
       glowColor: "#facc15",
       rgbSplit: 6.5,
       turbulenceAmount: 0,
@@ -206,7 +206,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.55
     },
     effects: {
-      glowIntensity: 30,
+      glowIntensity: 12,
       glowColor: "#9333ea",
       rgbSplit: 2,
       turbulenceAmount: 26,
@@ -262,7 +262,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.72
     },
     effects: {
-      glowIntensity: 40,
+      glowIntensity: 16,
       glowColor: "#fb923c",
       rgbSplit: 1.5,
       turbulenceAmount: 0,
@@ -318,7 +318,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.95
     },
     effects: {
-      glowIntensity: 14,
+      glowIntensity: 6,
       glowColor: "#fef3c7",
       rgbSplit: 0,
       turbulenceAmount: 0,
@@ -374,7 +374,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.7
     },
     effects: {
-      glowIntensity: 28,
+      glowIntensity: 11,
       glowColor: "#e0f2fe",
       rgbSplit: 1,
       turbulenceAmount: 0,
@@ -430,7 +430,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.48
     },
     effects: {
-      glowIntensity: 12,
+      glowIntensity: 5,
       glowColor: "#ffffff",
       rgbSplit: 0,
       turbulenceAmount: 0,
@@ -486,7 +486,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.44
     },
     effects: {
-      glowIntensity: 6,
+      glowIntensity: 2,
       glowColor: "#38bdf8",
       rgbSplit: 0,
       turbulenceAmount: 0,
@@ -542,7 +542,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.68
     },
     effects: {
-      glowIntensity: 20,
+      glowIntensity: 8,
       glowColor: "#7dd3fc",
       rgbSplit: 1.8,
       turbulenceAmount: 0,
@@ -598,7 +598,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.56
     },
     effects: {
-      glowIntensity: 38,
+      glowIntensity: 15,
       glowColor: "#ffffff",
       rgbSplit: 1.5,
       turbulenceAmount: 0,
@@ -654,7 +654,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.92
     },
     effects: {
-      glowIntensity: 24,
+      glowIntensity: 10,
       glowColor: "#ffffff",
       rgbSplit: 0,
       turbulenceAmount: 0,
@@ -710,7 +710,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.38
     },
     effects: {
-      glowIntensity: 20,
+      glowIntensity: 8,
       glowColor: "#ec4899",
       rgbSplit: 2.5,
       turbulenceAmount: 0,
@@ -767,7 +767,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.58
     },
     effects: {
-      glowIntensity: 42,
+      glowIntensity: 17,
       glowColor: "#fb923c",
       rgbSplit: 3.5,
       turbulenceAmount: 0,
@@ -823,7 +823,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.48
     },
     effects: {
-      glowIntensity: 28,
+      glowIntensity: 11,
       glowColor: "#38bdf8",
       rgbSplit: 5.5,
       turbulenceAmount: 0,
@@ -879,7 +879,7 @@ export const MOTION_STYLE_PACKS = [
       animDurationSec: 0.5
     },
     effects: {
-      glowIntensity: 18,
+      glowIntensity: 7,
       glowColor: "#facc15",
       rgbSplit: 3.5,
       turbulenceAmount: 0,
@@ -903,8 +903,14 @@ export const MOTION_STYLE_PACKS = [
   }
 ];
 
+import { RESOLUME_V2_STYLE_PACKS } from "./resolumeStylePacks.js";
+
+export { RESOLUME_V2_STYLE_PACKS };
+
+export const ALL_STYLE_PACKS = [...MOTION_STYLE_PACKS, ...RESOLUME_V2_STYLE_PACKS];
+
 export function getStylePackById(id) {
   return (
-    MOTION_STYLE_PACKS.find((pack) => pack.id === id) || MOTION_STYLE_PACKS[0]
+    ALL_STYLE_PACKS.find((pack) => pack.id === id) || MOTION_STYLE_PACKS[0]
   );
 }

@@ -8,7 +8,8 @@ import {
   isLegacyPresetEntrance,
   getLegacyPresetByEntranceId,
   evalLegacyPresetEntrance,
-  computeStaggerWeight
+  computeStaggerWeight,
+  solveCubicBezier
 } from "./legacyPresetAdapter.js";
 
 // ─── AE Easing Curves ────────────────────────────────────────────────────────
@@ -16,8 +17,20 @@ function clamp01(v) {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
-export function evalEasing(tRaw, easing = "snappy-pop") {
+export function evalEasing(tRaw, easing = "snappy-pop", customBezier = null) {
   const t = clamp01(tRaw);
+  if (Array.isArray(customBezier) && customBezier.length === 4) {
+    const [x1, y1, x2, y2] = customBezier.map(Number);
+    if ([x1, y1, x2, y2].every((v) => Number.isFinite(v))) {
+      return solveCubicBezier(
+        t,
+        clamp01(x1),
+        Math.max(-0.85, Math.min(1.85, y1)),
+        clamp01(x2),
+        Math.max(-0.85, Math.min(1.85, y2))
+      );
+    }
+  }
   switch (easing) {
     case "expo-out":
       return t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
@@ -255,7 +268,7 @@ function computeEntranceState(slideSpec, itemStart, timeSec, wordIndex, customDu
   if (isLegacyPresetEntrance(type)) {
     const easingName = anim.easing || "snappy-pop";
     const legacyState = evalLegacyPresetEntrance(type, itemStart, timeSec, dur, (t) =>
-      evalEasing(t, easingName)
+      evalEasing(t, easingName, anim.cubicBezier)
     );
     if (legacyState) return legacyState;
   }
@@ -265,7 +278,7 @@ function computeEntranceState(slideSpec, itemStart, timeSec, wordIndex, customDu
     return { visible: false, alpha: 0, dx: 0, dy: 0, scaleX: 1, scaleY: 1, rotDeg: 0, trackingDelta: 0, blurPx: 0, clipRatio: 0, velocity: 0 };
   }
 
-  const p = evalEasing(rawT, anim.easing || "snappy-pop");
+  const p = evalEasing(rawT, anim.easing || "snappy-pop", anim.cubicBezier);
   const inv = 1 - p;
   const invPos = Math.max(0, inv);
   const velocity = rawT < 1 ? Math.pow(1 - clamp01(rawT), 2) : 0;
@@ -477,6 +490,235 @@ function computeEntranceState(slideSpec, itemStart, timeSec, wordIndex, customDu
         clipRatio: 1,
         velocity
       };
+    // ── Resolume V2 Frame-by-Frame Entrances (15) ──
+    case "word-fade-clean":
+      return {
+        visible: true,
+        alpha: clamp01(p),
+        dx: 0,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: 0,
+        clipRatio: 1,
+        velocity: rawT < 1 ? velocity * 0.25 : 0
+      };
+    case "flip-y-swap": {
+      const flipProgress = clamp01(rawT * 1.15);
+      const sxFlip = Math.max(0.06, Math.abs(Math.sin(flipProgress * Math.PI * 0.5)));
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 4.5),
+        dx: 0,
+        dy: 0,
+        scaleX: sxFlip,
+        scaleY: 1 + (1 - sxFlip) * 0.08,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: (1 - sxFlip) * 5,
+        clipRatio: 1,
+        velocity
+      };
+    }
+    case "slit-scan-waterfall":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 5.0),
+        dx: 0,
+        dy: inv * -42,
+        scaleX: 1,
+        scaleY: 1 + invPos * 1.85,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: velocity * 4,
+        clipRatio: 1,
+        velocity,
+        slitScanPhase: rawT < 0.65 ? 1 - rawT / 0.65 : 0
+      };
+    case "rgb-scanline-stretch":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 4.8),
+        dx: rawT < 0.48 ? Math.sin(wordIndex * 11 + timeSec * 52) * 20 * invPos : 0,
+        dy: 0,
+        scaleX: rawT < 0.52 ? 1.45 - 0.45 * p : 1,
+        scaleY: rawT < 0.52 ? 0.55 + 0.45 * p : 1,
+        rotDeg: 0,
+        trackingDelta: inv * 14,
+        blurPx: velocity * 5,
+        clipRatio: 1,
+        velocity,
+        scanlineStretchPhase: rawT < 0.58 ? 1 - rawT / 0.58 : 0
+      };
+    case "camera-slam-zoom": {
+      const slamScale = 1 + invPos * 2.45;
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 5.2),
+        dx: 0,
+        dy: 0,
+        scaleX: slamScale,
+        scaleY: slamScale,
+        rotDeg: 0,
+        trackingDelta: inv * 10,
+        blurPx: velocity * 10,
+        clipRatio: 1,
+        velocity
+      };
+    }
+    case "wireframe-slit-mask":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 3.8),
+        dx: 0,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotDeg: 0,
+        trackingDelta: inv * 8,
+        blurPx: velocity * 3,
+        clipRatio: 1,
+        velocity,
+        wireframeSlitPhase: rawT < 0.58 ? 1 - rawT / 0.58 : 0
+      };
+    case "bubble-pop-grow":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 5.5),
+        dx: 0,
+        dy: inv * 8,
+        scaleX: Math.max(0.28, 0.35 + 0.65 * p),
+        scaleY: Math.max(0.28, 0.35 + 0.65 * p),
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: 0,
+        clipRatio: 1,
+        velocity
+      };
+    case "brush-sweep-accent":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 3.6),
+        dx: inv * -18,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: velocity * 2.5,
+        clipRatio: 1,
+        velocity,
+        brushSweepPhase: rawT < 0.92 ? 1 - rawT / 0.92 : 0
+      };
+    case "z-tunnel-zoom": {
+      const zScale = rawT < 1 ? 0.25 + 0.75 * p : 1;
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 3.2),
+        dx: 0,
+        dy: 0,
+        scaleX: zScale,
+        scaleY: zScale,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: velocity * 14,
+        clipRatio: 1,
+        velocity
+      };
+    }
+    case "diagonal-shatter-in":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 4.0),
+        dx: (wordIndex % 2 === 0 ? -1 : 1) * inv * 44,
+        dy: (wordIndex % 2 === 0 ? -1 : 1) * inv * 18,
+        scaleX: 1 + inv * 0.08,
+        scaleY: 1 + inv * 0.08,
+        rotDeg: (wordIndex % 2 === 0 ? -4 : 4) * inv,
+        trackingDelta: 0,
+        blurPx: velocity * 5,
+        clipRatio: 1,
+        velocity,
+        shatterPhase: rawT < 0.65 ? 1 - rawT / 0.65 : 0
+      };
+    case "diamond-wire-ring":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 5.0),
+        dx: 0,
+        dy: 0,
+        scaleX: 0.75 + 0.25 * p,
+        scaleY: 0.75 + 0.25 * p,
+        rotDeg: 0,
+        trackingDelta: inv * 12,
+        blurPx: velocity * 2,
+        clipRatio: 1,
+        velocity,
+        outlineOnlyPhase: rawT < 0.78 ? 1 - rawT / 0.78 : 0,
+        diamondRingPhase: rawT < 1.15 ? 1 - Math.min(1, rawT / 1.15) : 0
+      };
+    case "inverted-box-strobe":
+      return {
+        visible: true,
+        alpha: 1,
+        dx: 0,
+        dy: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: 0,
+        clipRatio: 1,
+        velocity: 0,
+        strobePhase: Math.abs(Math.sin(timeSec * Math.PI * 2.1)) > 0.88 ? 1 : 0
+      };
+    case "cel-swoosh-type":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 5.5),
+        dx: 0,
+        dy: inv * 12,
+        scaleX: 0.82 + 0.18 * p,
+        scaleY: 0.82 + 0.18 * p,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: 0,
+        clipRatio: 1,
+        velocity
+      };
+    case "outline-wave-fill":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 4.2),
+        dx: 0,
+        dy: 0,
+        scaleX: 0.96 + 0.04 * p,
+        scaleY: 0.96 + 0.04 * p,
+        rotDeg: 0,
+        trackingDelta: inv * 6,
+        blurPx: velocity * 3,
+        clipRatio: 1,
+        velocity,
+        outlineOnlyPhase: rawT < 0.56 ? 1 - rawT / 0.56 : 0
+      };
+    case "saber-particle-outline":
+      return {
+        visible: true,
+        alpha: clamp01(rawT * 4.5),
+        dx: 0,
+        dy: 0,
+        scaleX: 0.94 + 0.06 * p,
+        scaleY: 0.94 + 0.06 * p,
+        rotDeg: 0,
+        trackingDelta: 0,
+        blurPx: velocity * 4,
+        clipRatio: 1,
+        velocity,
+        outlineOnlyPhase: rawT < 0.9 ? 0.85 : 0,
+        saberBeamPhase: rawT < 1.2 ? 1 - rawT / 1.2 : 0.35
+      };
     case "blur-rise":
     default:
       return {
@@ -514,6 +756,8 @@ function drawStyledWord(ctx, wordText, x, y, opts) {
     echoSpread,
     echoAlpha = 1,
     echoDirection = "both",
+    echoMode = "vertical",
+    echoTwinkle = 0,
     lineHeightPx,
     motionBlur,
     velocity,
@@ -523,14 +767,124 @@ function drawStyledWord(ctx, wordText, x, y, opts) {
     outlineOnlyPhase = 0,
     glitchPhase = 0,
     gradientSweep = 0,
-    secondaryColor = ""
+    secondaryColor = "",
+    rgbSplitY = 0,
+    rgbSplitBurstOnly = false,
+    hollowOutline = false,
+    doubleOutline = false,
+    grungeBoil = 0,
+    colorBreath = false,
+    accentSweepColor = "",
+    slitScanPhase = 0,
+    scanlineStretchPhase = 0,
+    wireframeSlitPhase = 0,
+    brushSweepPhase = 0,
+    shatterPhase = 0,
+    diamondRingPhase = 0,
+    strobePhase = 0,
+    saberBeamPhase = 0
   } = opts;
 
   ctx.font = font;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  // 0. Scanline Glitch Block Reveal (horizontal RGB glitch bars before snapping to text)
+  // Helper: deterministic pseudo-random in [0, 1)
+  const hash01 = (n) => {
+    const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+
+  // Optional warm temperature color breathing (Serukan Namanya signature)
+  let effectiveColor = color;
+  if (colorBreath) {
+    const bPhase = (Math.sin(timeSec * 1.45) + 1) * 0.5;
+    if (bPhase < 0.33) effectiveColor = "#f8c8a8";
+    else if (bPhase < 0.66) effectiveColor = "#fff6ee";
+    else effectiveColor = "#f8d488";
+  }
+
+  // Optional inverted white-box strobe (Allahku Dahsyat Tag signature)
+  if (strobePhase > 0.5) {
+    const gw = Math.max(90, measureTrackedText(ctx, wordText, tracking) + 48);
+    const gh = Math.max(40, lineHeightPx * 0.96);
+    ctx.save();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x - gw / 2, y - gh / 2, gw, gh);
+    ctx.fillStyle = "#08080a";
+    drawTrackedText(ctx, wordText, x, y, tracking, "fill");
+    ctx.restore();
+    return;
+  }
+
+  // 0. Vertical Slit-Scan Waterfall Drop (Terpujilah Chorus signature)
+  if (slitScanPhase > 0.08) {
+    const gw = Math.max(80, measureTrackedText(ctx, wordText, tracking));
+    const gh = Math.max(28, lineHeightPx * 1.9);
+    const bars = 9;
+    const barW = gw / bars;
+    ctx.save();
+    for (let b = 0; b < bars; b++) {
+      const bx = x - gw / 2 + b * barW;
+      const bh = gh * (0.45 + 0.55 * hash01(b + Math.floor(timeSec * 24)));
+      const by = y - bh * 0.5 - slitScanPhase * bh * 0.3;
+      ctx.globalAlpha = 0.72 * slitScanPhase;
+      ctx.fillStyle = b % 3 === 0 ? "#ff2a55" : b % 3 === 1 ? "#00e5ff" : "#ffffff";
+      ctx.fillRect(bx - 1, by, barW * 0.72, bh);
+    }
+    ctx.restore();
+  }
+
+  // 0.1 Horizontal RGB Scanline Stretch (Terpujilah Verse signature)
+  if (scanlineStretchPhase > 0.08) {
+    const gw = Math.max(100, measureTrackedText(ctx, wordText, tracking));
+    const gh = Math.max(24, lineHeightPx * 0.72);
+    ctx.save();
+    for (let b = 0; b < 4; b++) {
+      const by = y - gh / 2 + (b * gh) / 4;
+      const bw = gw * (0.95 + scanlineStretchPhase * 1.15);
+      const bx = x - bw / 2 + Math.sin(timeSec * 45 + b * 2.3) * 26 * scanlineStretchPhase;
+      ctx.globalAlpha = 0.7 * scanlineStretchPhase;
+      ctx.fillStyle = b === 0 ? "#ff2a55" : b === 2 ? "#00e5ff" : "#ffffff";
+      ctx.fillRect(bx, by, bw, Math.max(3, gh / 4 - 2));
+    }
+    ctx.restore();
+    if (scanlineStretchPhase > 0.62) return;
+  }
+
+  // 0.2 Wireframe Slit-Mask Construction (Pilihanku PreChorus signature)
+  if (wireframeSlitPhase > 0.08) {
+    const gw = Math.max(60, measureTrackedText(ctx, wordText, tracking));
+    const gh = Math.max(26, lineHeightPx * 0.76);
+    const sticks = Math.max(4, Math.min(14, wordText.length * 2));
+    ctx.save();
+    ctx.fillStyle = effectiveColor;
+    ctx.globalAlpha = 0.85 * wireframeSlitPhase;
+    for (let s = 0; s < sticks; s++) {
+      const sx = x - gw / 2 + (s / Math.max(1, sticks - 1)) * gw;
+      const sh = gh * (0.5 + 0.5 * hash01(s + 3));
+      ctx.fillRect(sx, y - sh / 2, Math.max(2, gh * 0.045), sh);
+    }
+    ctx.restore();
+    if (wireframeSlitPhase > 0.55) return;
+  }
+
+  // 0.3 Diamond Wireframe Ring Echo (Bakar 18f signature)
+  if (diamondRingPhase > 0.05) {
+    const ringScale = 1 + (1 - diamondRingPhase) * 1.15;
+    ctx.save();
+    ctx.globalAlpha *= 0.55 * diamondRingPhase;
+    ctx.strokeStyle = glowColor || "#e2e8f0";
+    ctx.lineWidth = Math.max(1.5, strokeWidth || 2);
+    for (let r = 1; r <= 2; r++) {
+      const oy = r * lineHeightPx * 0.72 * ringScale;
+      drawTrackedText(ctx, wordText, x, y - oy, tracking, "stroke");
+      drawTrackedText(ctx, wordText, x, y + oy, tracking, "stroke");
+    }
+    ctx.restore();
+  }
+
+  // 0.4 Scanline Glitch Block Reveal (horizontal RGB glitch bars before snapping to text)
   if (glitchPhase > 0.05) {
     const gw = Math.max(80, measureTrackedText(ctx, wordText, tracking));
     const gh = Math.max(24, lineHeightPx * 0.72);
@@ -539,7 +893,7 @@ function drawStyledWord(ctx, wordText, x, y, opts) {
       const bx = -gw / 2 + Math.sin(timeSec * 60 + b * 3.1) * 28 * glitchPhase;
       const by = -gh / 2 + (b * gh) / 3;
       const bw = gw * (0.45 + ((b * 29) % 5) * 0.12);
-      ctx.fillStyle = b === 0 ? "#00e5ff" : b === 1 ? color : "#ff2a55";
+      ctx.fillStyle = b === 0 ? "#00e5ff" : b === 1 ? effectiveColor : "#ff2a55";
       ctx.globalAlpha = 0.75 * glitchPhase;
       ctx.fillRect(bx, by, bw, gh / 3 - 2);
     }
@@ -547,35 +901,60 @@ function drawStyledWord(ctx, wordText, x, y, opts) {
     if (glitchPhase > 0.55) return;
   }
 
-  // 0.5 Outline-to-Solid Ignite (hollow stroke phase before solid fill ignites)
-  if (outlineOnlyPhase > 0.05) {
+  // 0.5 Outline-to-Solid Ignite / Pure Hollow / Double Outline
+  if (outlineOnlyPhase > 0.05 || hollowOutline) {
     ctx.save();
-    ctx.strokeStyle = glowColor || color;
+    ctx.strokeStyle = hollowOutline ? effectiveColor : glowColor || effectiveColor;
     ctx.lineWidth = Math.max(2, strokeWidth || 2.5);
-    ctx.shadowColor = glowColor || color;
-    ctx.shadowBlur = Math.max(8, glowIntensity * 0.6);
+    if (glowIntensity > 0) {
+      ctx.shadowColor = glowColor || effectiveColor;
+      ctx.shadowBlur = Math.max(3, glowIntensity * 0.5);
+    }
+    if (shadowOpacity > 0 && shadowBlur > 0 && hollowOutline) {
+      ctx.shadowColor = `rgba(0, 0, 0, ${clamp01(shadowOpacity)})`;
+      ctx.shadowBlur = shadowBlur;
+    }
     drawTrackedText(ctx, wordText, x, y, tracking, "stroke");
+    if (doubleOutline) {
+      ctx.lineWidth = Math.max(1, (strokeWidth || 2.5) * 0.35);
+      ctx.strokeStyle = glowColor || "#fb923c";
+      drawTrackedText(ctx, wordText, x + 2, y + 1, tracking, "stroke");
+    }
+    // Saber horizontal energy beam flare across outline (Wo O Oh signature)
+    if (saberBeamPhase > 0.05) {
+      const gw = Math.max(80, measureTrackedText(ctx, wordText, tracking) + 40);
+      ctx.fillStyle = glowColor || "#facc15";
+      ctx.globalAlpha = 0.78 * saberBeamPhase;
+      ctx.fillRect(x - gw / 2, y - Math.max(3, lineHeightPx * 0.06), gw, Math.max(6, lineHeightPx * 0.12));
+    }
     ctx.restore();
-    return;
+    if (hollowOutline || outlineOnlyPhase > 0.05) return;
   }
 
-  // 1. Echo Outline Stack (Serukan Namanya signature effect)
+  // 1. Echo Outline Stack (supports vertical + horizontal + deterministic twinkle!)
   if (echoCount > 0 && echoAlpha > 0.01 && echoDirection !== "none") {
     const spread = (echoSpread ?? 1) * lineHeightPx * 0.88;
+    const hSpread = (echoSpread ?? 1) * Math.max(40, measureTrackedText(ctx, wordText, tracking) * 0.42);
     ctx.save();
-    ctx.strokeStyle = glowColor || color;
+    ctx.strokeStyle = glowColor || effectiveColor;
     ctx.lineWidth = Math.max(1.5, strokeWidth || 2);
     const prevAlpha = ctx.globalAlpha;
     for (let e = 1; e <= echoCount; e++) {
-      const fade = Math.max(0.14, 0.58 - e * 0.14) * echoAlpha;
+      const tw = echoTwinkle > 0 ? 0.35 + 0.65 * hash01(e * 17 + Math.floor(timeSec * 12)) : 1;
+      const fade = Math.max(0.14, 0.58 - e * 0.14) * echoAlpha * tw;
       ctx.globalAlpha = prevAlpha * fade;
-      ctx.shadowColor = glowColor || color;
-      ctx.shadowBlur = Math.max(4, glowIntensity * 0.35);
-      if (echoDirection === "up" || echoDirection === "both") {
-        drawTrackedText(ctx, wordText, x, y - e * spread, tracking, "stroke");
-      }
-      if (echoDirection === "down" || echoDirection === "both") {
-        drawTrackedText(ctx, wordText, x, y + e * spread, tracking, "stroke");
+      ctx.shadowColor = glowColor || effectiveColor;
+      ctx.shadowBlur = Math.max(2, glowIntensity * 0.28);
+      if (echoMode === "horizontal") {
+        drawTrackedText(ctx, wordText, x - e * hSpread, y, tracking, "stroke");
+        drawTrackedText(ctx, wordText, x + e * hSpread, y, tracking, "stroke");
+      } else {
+        if (echoDirection === "up" || echoDirection === "both") {
+          drawTrackedText(ctx, wordText, x, y - e * spread, tracking, "stroke");
+        }
+        if (echoDirection === "down" || echoDirection === "both") {
+          drawTrackedText(ctx, wordText, x, y + e * spread, tracking, "stroke");
+        }
       }
     }
     ctx.globalAlpha = prevAlpha;
@@ -589,22 +968,24 @@ function drawStyledWord(ctx, wordText, x, y, opts) {
     for (let s = 1; s <= steps; s++) {
       ctx.globalAlpha *= 0.22 / s;
       const offset = s * 9 * motionBlur * velocity;
-      ctx.fillStyle = color;
+      ctx.fillStyle = effectiveColor;
       drawTrackedText(ctx, wordText, x - offset * 0.4, y + offset, tracking, "fill");
     }
     ctx.restore();
   }
 
-  // 3. RGB Chromatic Aberration (Yesus Mulia / Terpujilah Nama-Mu Tuhan)
-  const activeRgb = rgbSplit * (1 + velocity * 1.8);
-  if (activeRgb >= 0.6) {
+  // 3. RGB Chromatic Aberration (supports diagonal rgbSplitY & burst-only mode!)
+  const burstMult = rgbSplitBurstOnly ? Math.min(1, velocity * 1.45) : 1 + velocity * 1.4;
+  const activeRgbX = rgbSplit * burstMult;
+  const activeRgbY = rgbSplitY * burstMult;
+  if (Math.abs(activeRgbX) >= 0.6 || Math.abs(activeRgbY) >= 0.6) {
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha *= 0.52;
+    ctx.globalAlpha *= 0.56;
     ctx.fillStyle = "#ff2a55";
-    drawTrackedText(ctx, wordText, x - activeRgb, y, tracking, "fill");
+    drawTrackedText(ctx, wordText, x - activeRgbX, y - activeRgbY, tracking, "fill");
     ctx.fillStyle = "#00e5ff";
-    drawTrackedText(ctx, wordText, x + activeRgb, y, tracking, "fill");
+    drawTrackedText(ctx, wordText, x + activeRgbX, y + activeRgbY, tracking, "fill");
     ctx.restore();
   }
 
@@ -624,36 +1005,64 @@ function drawStyledWord(ctx, wordText, x, y, opts) {
     drawTrackedText(ctx, wordText, x, y, tracking, "stroke");
   }
 
-  // Deep Glow Bloom pass
+  // Deep Glow Bloom pass (softened opacity & radius so glow stays subtle)
   if (glowIntensity > 0) {
     ctx.save();
-    ctx.shadowColor = glowColor || color;
-    ctx.shadowBlur = glowIntensity * 1.4;
+    ctx.globalAlpha *= 0.5;
+    ctx.shadowColor = glowColor || effectiveColor;
+    ctx.shadowBlur = glowIntensity * 1.05;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 0;
-    ctx.fillStyle = color;
+    ctx.fillStyle = effectiveColor;
     drawTrackedText(ctx, wordText, x, y, tracking, "fill");
     ctx.restore();
   }
 
-  // Crisp core fill (with optional Dual-Tone Gradient Sweep or Turbulent horizontal ripple slices)
-  if (gradientSweep > 0.05) {
+  // Crisp core fill (with accent edge sweep / gradient sweep / turbulent / grunge boil)
+  if (brushSweepPhase > 0.04 && accentSweepColor) {
+    const gw = Math.max(80, measureTrackedText(ctx, wordText, tracking));
+    const edgePos = clamp01(1 - brushSweepPhase);
+    const grad = ctx.createLinearGradient(x - gw / 2, y, x + gw / 2, y);
+    grad.addColorStop(0, effectiveColor);
+    grad.addColorStop(Math.max(0, edgePos - 0.14), effectiveColor);
+    grad.addColorStop(edgePos, accentSweepColor);
+    grad.addColorStop(Math.min(1, edgePos + 0.06), "rgba(255,255,255,0)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = grad;
+  } else if (gradientSweep > 0.05) {
     const gw = Math.max(120, measureTrackedText(ctx, wordText, tracking));
     const shift = Math.sin(timeSec * 1.4) * gw * 0.35;
     const grad = ctx.createLinearGradient(x - gw / 2 + shift, y, x + gw / 2 + shift, y);
-    grad.addColorStop(0, color);
+    grad.addColorStop(0, effectiveColor);
     grad.addColorStop(0.5, secondaryColor || glowColor || "#fdba74");
-    grad.addColorStop(1, color);
+    grad.addColorStop(1, effectiveColor);
     ctx.fillStyle = grad;
   } else {
-    ctx.fillStyle = color;
+    ctx.fillStyle = effectiveColor;
   }
-  if (turbulencePx > 1.2) {
+  // Diagonal shatter split during entry (GIOG Chorus signature)
+  if (shatterPhase > 0.08) {
+    const sOff = shatterPhase * lineHeightPx * 0.28;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x - 1000, y - lineHeightPx, 2000, lineHeightPx);
+    ctx.clip();
+    drawTrackedText(ctx, wordText, x - sOff, y - sOff * 0.4, tracking, "fill");
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x - 1000, y, 2000, lineHeightPx);
+    ctx.clip();
+    drawTrackedText(ctx, wordText, x + sOff, y + sOff * 0.4, tracking, "fill");
+    ctx.restore();
+  } else if (turbulencePx > 1.2 || grungeBoil > 0.05) {
+    const effWave = turbulencePx > 1.2 ? turbulencePx : grungeBoil * 2.4;
+    const boilFreq = grungeBoil > 0.05 ? Math.floor(timeSec * 10) * 1.7 : timeSec * 18;
     const slices = 7;
     const bandH = Math.max(10, lineHeightPx / slices);
     for (let i = 0; i < slices; i++) {
       const sy = y - lineHeightPx * 0.6 + i * bandH;
-      const wave = Math.sin(i * 1.9 + timeSec * 18) * turbulencePx;
+      const wave = Math.sin(i * 1.9 + boilFreq) * effWave;
       ctx.save();
       ctx.beginPath();
       ctx.rect(x - 1000, sy, 2000, bandH + 1);
@@ -903,6 +1312,8 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
     let lineStartX = -line.totalLineWidth / 2 + line.lineOffsetX * scaleGlobal;
     if (layoutMode === "editorial-left" || layoutMode === "vertical-list") {
       lineStartX = -width * 0.34 + line.lineOffsetX * scaleGlobal;
+    } else if (layoutMode === "editorial-right") {
+      lineStartX = width * 0.34 - line.totalLineWidth + line.lineOffsetX * scaleGlobal;
     } else if (layoutMode === "stepped-serif") {
       const stepOffset = (lIdx - (lineLayouts.length - 1) / 2) * (width * 0.09);
       lineStartX = -line.totalLineWidth / 2 + stepOffset + line.lineOffsetX * scaleGlobal;
@@ -987,8 +1398,31 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
       }
     };
     const legacyPreset = getLegacyPresetByEntranceId(line.lineAnimType);
-    const staggerOrder = legacyPreset?.enter?.order || "forward";
+    const staggerOrder = slideSpec.animation?.staggerOrder || legacyPreset?.enter?.order || "forward";
     const isPreview = Boolean(options.isPreview);
+
+    // Optional Full-Screen Repeat Wall (opt-in via effects.repeatWallRows for V2 Grunge Chorus pack)
+    const wallRows = Number(lineEff.repeatWallRows || 0);
+    if (wallRows >= 3 && timeSec >= Number(line.phraseStart || 0) + 0.35) {
+      const wallT = clamp01((timeSec - (Number(line.phraseStart || 0) + 0.35)) / 0.45);
+      const wallEase = 1 - Math.pow(1 - wallT, 3);
+      const wallText = line.measuredWords.map((mw) => mw.displayText).join(" ");
+      const wallColor = lineEff.repeatWallColor || "#f80878";
+      const wallFont = buildCanvasFont(typo.heroFontWeight || 900, line.maxWordSize * 0.92, typo.fontFamily, false);
+      const half = Math.floor(wallRows / 2);
+      ctx.save();
+      ctx.font = wallFont;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = wallColor;
+      for (let wr = -half; wr <= half; wr++) {
+        if (wr === 0) continue;
+        ctx.globalAlpha = clamp01(wallEase * (0.92 - Math.abs(wr) * 0.14) * line.exitAlpha);
+        const wy = lineY + wr * line.lineHeightPx * 0.95 * wallEase;
+        drawTrackedText(ctx, wallText, 0, wy, line.trackingBase * line.fitScale, "fill");
+      }
+      ctx.restore();
+    }
 
     // ── UNIFIED PER-LINE RENDERING PATH (whole line transforms together as ONE unit) ──
     if (animUnit === "line") {
@@ -1096,12 +1530,16 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
           glowIntensity: rawGlow,
           glowColor: mw.isHero && typo.accentColor ? typo.accentColor : lineEff.glowColor || wordColor,
           rgbSplit: Number(lineEff.rgbSplit || 0) * scaleGlobal,
+          rgbSplitY: Number(lineEff.rgbSplitY || 0) * scaleGlobal,
+          rgbSplitBurstOnly: Boolean(lineEff.rgbSplitBurstOnly),
           shadowBlur: Number(lineEff.shadowBlur || 0) * scaleGlobal,
           shadowOpacity: Number(lineEff.shadowOpacity || 0),
           echoCount: useEcho ? Number(lineEff.echoCount || 3) : 0,
           echoSpread: echoReveal,
           echoAlpha: echoReveal,
           echoDirection,
+          echoMode: lineEff.echoMode || "vertical",
+          echoTwinkle: Number(lineEff.echoTwinkle || 0),
           lineHeightPx: line.lineHeightPx,
           motionBlur: Number(lineEff.motionBlur || 0),
           velocity: ent.velocity,
@@ -1111,7 +1549,20 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
           outlineOnlyPhase: ent.outlineOnlyPhase || 0,
           glitchPhase: ent.glitchPhase || 0,
           gradientSweep: Number(lineEff.gradientSweep || 0),
-          secondaryColor: typo.secondaryColor || ""
+          secondaryColor: typo.secondaryColor || "",
+          hollowOutline: Boolean(lineEff.hollowOutline || (lineEff.mixedOutline && lIdx % 2 === 1)),
+          doubleOutline: Boolean(lineEff.doubleOutline),
+          grungeBoil: Number(lineEff.grungeBoil || 0),
+          colorBreath: Boolean(lineEff.colorBreath),
+          accentSweepColor: lineEff.accentSweepColor || "",
+          slitScanPhase: ent.slitScanPhase || 0,
+          scanlineStretchPhase: ent.scanlineStretchPhase || 0,
+          wireframeSlitPhase: ent.wireframeSlitPhase || 0,
+          brushSweepPhase: ent.brushSweepPhase || 0,
+          shatterPhase: ent.shatterPhase || 0,
+          diamondRingPhase: ent.diamondRingPhase || 0,
+          strobePhase: ent.strobePhase || 0,
+          saberBeamPhase: ent.saberBeamPhase || 0
         });
       });
 
@@ -1219,6 +1670,8 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
             glowIntensity: rawGlow,
             glowColor: mw.isHero && typo.accentColor ? typo.accentColor : lineEff.glowColor || wordColor,
             rgbSplit: Number(lineEff.rgbSplit || 0) * scaleGlobal,
+            rgbSplitY: Number(lineEff.rgbSplitY || 0) * scaleGlobal,
+            rgbSplitBurstOnly: Boolean(lineEff.rgbSplitBurstOnly),
             shadowBlur: Number(lineEff.shadowBlur || 0) * scaleGlobal,
             shadowOpacity: Number(lineEff.shadowOpacity || 0),
             echoCount:
@@ -1235,6 +1688,8 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
                   : lIdx === lineLayouts.length - 1
                     ? "down"
                     : "none",
+            echoMode: lineEff.echoMode || "vertical",
+            echoTwinkle: Number(lineEff.echoTwinkle || 0),
             lineHeightPx: line.lineHeightPx,
             motionBlur: Number(lineEff.motionBlur || 0),
             velocity: ent.velocity,
@@ -1244,7 +1699,20 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
             outlineOnlyPhase: ent.outlineOnlyPhase || 0,
             glitchPhase: ent.glitchPhase || 0,
             gradientSweep: Number(lineEff.gradientSweep || 0),
-            secondaryColor: typo.secondaryColor || ""
+            secondaryColor: typo.secondaryColor || "",
+            hollowOutline: Boolean(lineEff.hollowOutline || (lineEff.mixedOutline && lIdx % 2 === 1)),
+            doubleOutline: Boolean(lineEff.doubleOutline),
+            grungeBoil: Number(lineEff.grungeBoil || 0),
+            colorBreath: Boolean(lineEff.colorBreath),
+            accentSweepColor: lineEff.accentSweepColor || "",
+            slitScanPhase: ent.slitScanPhase || 0,
+            scanlineStretchPhase: ent.scanlineStretchPhase || 0,
+            wireframeSlitPhase: ent.wireframeSlitPhase || 0,
+            brushSweepPhase: ent.brushSweepPhase || 0,
+            shatterPhase: ent.shatterPhase || 0,
+            diamondRingPhase: ent.diamondRingPhase || 0,
+            strobePhase: ent.strobePhase || 0,
+            saberBeamPhase: ent.saberBeamPhase || 0
           });
 
           ctx.restore();
@@ -1331,6 +1799,8 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
         glowIntensity: isPreview ? Math.min(20, rawGlow) : rawGlow,
         glowColor: mw.isHero && typo.accentColor ? typo.accentColor : lineEff.glowColor || wordColor,
         rgbSplit: Number(lineEff.rgbSplit || 0) * scaleGlobal,
+        rgbSplitY: Number(lineEff.rgbSplitY || 0) * scaleGlobal,
+        rgbSplitBurstOnly: Boolean(lineEff.rgbSplitBurstOnly),
         shadowBlur: isPreview
           ? Math.min(14, Number(lineEff.shadowBlur || 0) * scaleGlobal)
           : Number(lineEff.shadowBlur || 0) * scaleGlobal,
@@ -1339,6 +1809,8 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
         echoSpread: echoReveal,
         echoAlpha: echoReveal,
         echoDirection,
+        echoMode: lineEff.echoMode || "vertical",
+        echoTwinkle: Number(lineEff.echoTwinkle || 0),
         lineHeightPx: line.lineHeightPx,
         motionBlur: Number(lineEff.motionBlur || 0),
         velocity: ent.velocity,
@@ -1348,7 +1820,20 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
         outlineOnlyPhase: ent.outlineOnlyPhase || 0,
         glitchPhase: ent.glitchPhase || 0,
         gradientSweep: Number(lineEff.gradientSweep || 0),
-        secondaryColor: typo.secondaryColor || ""
+        secondaryColor: typo.secondaryColor || "",
+        hollowOutline: Boolean(lineEff.hollowOutline || (lineEff.mixedOutline && lIdx % 2 === 1)),
+        doubleOutline: Boolean(lineEff.doubleOutline),
+        grungeBoil: Number(lineEff.grungeBoil || 0),
+        colorBreath: Boolean(lineEff.colorBreath),
+        accentSweepColor: lineEff.accentSweepColor || "",
+        slitScanPhase: ent.slitScanPhase || 0,
+        scanlineStretchPhase: ent.scanlineStretchPhase || 0,
+        wireframeSlitPhase: ent.wireframeSlitPhase || 0,
+        brushSweepPhase: ent.brushSweepPhase || 0,
+        shatterPhase: ent.shatterPhase || 0,
+        diamondRingPhase: ent.diamondRingPhase || 0,
+        strobePhase: ent.strobePhase || 0,
+        saberBeamPhase: ent.saberBeamPhase || 0
       });
 
       ctx.restore();
@@ -1401,17 +1886,21 @@ export function renderMotionFrame(ctx, slideSpec, timeSec, width = 1920, height 
 
   if (!slideSpec || !slideSpec.text) return;
 
-  const visiblePhrases = resolveVisiblePhrases(slideSpec, timeSec);
+  // Optional posterizeTime cadence (e.g., 15fps "on twos" cel animation)
+  const pFps = Number(slideSpec.animation?.posterizeFps || 0);
+  const effTimeSec = pFps > 0 ? Math.floor(Math.max(0, timeSec) * pFps) / pFps : timeSec;
+
+  const visiblePhrases = resolveVisiblePhrases(slideSpec, effTimeSec);
   if (visiblePhrases.length === 0) return;
 
-  const idle = computeIdleTransform(slideSpec, timeSec);
+  const idle = computeIdleTransform(slideSpec, effTimeSec);
 
   if (slideSpec.phraseMode === "sequential") {
     // Render each sequential phrase centered independently so exiting phrases never cause vertical jumps
     visiblePhrases.forEach((entry) => {
-      renderPhraseGroup(ctx, slideSpec, [entry], timeSec, width, height, options, idle);
+      renderPhraseGroup(ctx, slideSpec, [entry], effTimeSec, width, height, options, idle);
     });
   } else {
-    renderPhraseGroup(ctx, slideSpec, visiblePhrases, timeSec, width, height, options, idle);
+    renderPhraseGroup(ctx, slideSpec, visiblePhrases, effTimeSec, width, height, options, idle);
   }
 }

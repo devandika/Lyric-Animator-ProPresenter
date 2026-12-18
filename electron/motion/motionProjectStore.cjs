@@ -60,7 +60,7 @@ function normalizeSlideSpec(slide, idx = 0) {
       ...(s.animation && typeof s.animation === "object" ? s.animation : {})
     },
     effects: {
-      glowIntensity: 24,
+      glowIntensity: 10,
       glowColor: "#ffffff",
       rgbSplit: 2.5,
       turbulenceAmount: 0,

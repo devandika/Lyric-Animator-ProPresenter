@@ -21,11 +21,18 @@ import {
   normalizeLyricMatchKey,
   formatSlideMovFileBaseName,
   findMatchingVersePositionSlides,
-  applySlideSettingsToTarget
+  applySlideSettingsToTarget,
+  ENTRANCE_TYPES,
+  RESOLUME_V2_ENTRANCE_TYPES
 } from "../motion/motionSchema.js";
-import { renderMotionFrame } from "../motion/motionCanvasEngine.js";
+import { renderMotionFrame, evalEasing } from "../motion/motionCanvasEngine.js";
 import { getGroupedLegacyEntrances, evalLegacyPresetEntrance } from "../motion/legacyPresetAdapter.js";
-import { MOTION_STYLE_PACKS } from "../motion/stylePacks.js";
+import {
+  MOTION_STYLE_PACKS,
+  RESOLUME_V2_STYLE_PACKS,
+  ALL_STYLE_PACKS,
+  getStylePackById
+} from "../motion/stylePacks.js";
 
 const require = createRequire(import.meta.url);
 const {
@@ -889,5 +896,148 @@ describe("Motion Lyric Studio — Verse Position Matching & Apply Settings With 
     expect(res.slides[2].phrases[0].independent).toBe(true);
     expect(res.slides[2].phrases[0].styleOverride.typography.color).toBe("#38bdf8");
     expect(res.slides[2].renderState.status).toBe("stale");
+  });
+});
+
+describe("Motion Lyric Studio — Resolume V2 Built-In Pack (35 separate styles)", () => {
+  it("keeps original 16 packs untouched and adds 35 distinct V2 packs with zero collisions", () => {
+    expect(MOTION_STYLE_PACKS).toHaveLength(16);
+    expect(RESOLUME_V2_STYLE_PACKS).toHaveLength(35);
+    expect(ALL_STYLE_PACKS).toHaveLength(51);
+
+    const origIds = new Set(MOTION_STYLE_PACKS.map((p) => p.id));
+    const v2Ids = new Set();
+    for (const p of RESOLUME_V2_STYLE_PACKS) {
+      expect(p.id.startsWith("v2-")).toBe(true);
+      expect(origIds.has(p.id)).toBe(false);
+      expect(v2Ids.has(p.id)).toBe(false);
+      v2Ids.add(p.id);
+      expect(p.collection).toBe("v2-resolume");
+      expect(p.category.startsWith("V2 · ")).toBe(true);
+      expect(p.lockEntrance).toBe(true);
+      expect(p.exactVfx).toBe(true);
+      expect(p.reference).toBeUndefined();
+      expect(getStylePackById(p.id).id).toBe(p.id);
+    }
+
+    expect(ENTRANCE_TYPES).toHaveLength(15);
+    expect(RESOLUME_V2_ENTRANCE_TYPES).toHaveLength(15);
+    const origEnt = new Set(ENTRANCE_TYPES.map((e) => e.id));
+    for (const e of RESOLUME_V2_ENTRANCE_TYPES) {
+      expect(origEnt.has(e.id)).toBe(false);
+    }
+  });
+
+  it("preserves exact entranceType, staggerSec, glow, and RGB split when lockEntrance/exactVfx are set", () => {
+    const cleanShadow = generateSlideChoreography(
+      { uuid: "v2-1", groupName: "Verse", text: "Dari utara ke selatan\nTerdengar pujian" },
+      "v2-cond-shadow-stagger",
+      { seed: 99 }
+    );
+    expect(cleanShadow.animation.entranceType).toBe("word-fade-clean");
+    expect(cleanShadow.animation.staggerSec).toBe(0.1);
+    expect(cleanShadow.effects.glowIntensity).toBe(0);
+    expect(cleanShadow.idle.type).toBe("none");
+
+    const waterfall = generateSlideChoreography(
+      { uuid: "v2-2", groupName: "Chorus", text: "Engkaulah Raja\nAtas dunia" },
+      "v2-slitscan-waterfall-rgb",
+      { seed: 123 }
+    );
+    expect(waterfall.animation.entranceType).toBe("slit-scan-waterfall");
+    expect(waterfall.effects.rgbSplit).toBe(20);
+    expect(waterfall.effects.rgbSplitBurstOnly).toBe(true);
+
+    const cel = generateSlideChoreography(
+      { uuid: "v2-3", groupName: "Verse", text: "Cahaya baru" },
+      "v2-cel-twos-swoosh",
+      { seed: 77 }
+    );
+    expect(cel.animation.posterizeFps).toBe(15);
+    expect(cel.effects.rgbSplit).toBe(10);
+    expect(cel.effects.rgbSplitY).toBe(-8);
+
+    // Custom cubicBezier evaluation works with overshoot
+    const mid = evalEasing(0.35, "expo-out", [0.097, 1.174, 0.541, 0.973]);
+    expect(mid).toBeGreaterThan(0.5);
+    expect(mid).toBeLessThan(1.25);
+  });
+
+  it("renders all 35 V2 packs across build-up and sequential frames cleanly", () => {
+    const mockCtx = {
+      font: "",
+      fillStyle: "",
+      strokeStyle: "",
+      textAlign: "center",
+      textBaseline: "middle",
+      globalAlpha: 1,
+      globalCompositeOperation: "source-over",
+      shadowColor: "",
+      shadowBlur: 0,
+      shadowOffsetX: 0,
+      shadowOffsetY: 0,
+      lineWidth: 1,
+      lineJoin: "round",
+      lineCap: "round",
+      clearRect: () => {},
+      fillRect: () => {},
+      save: () => {},
+      restore: () => {},
+      translate: () => {},
+      rotate: () => {},
+      scale: () => {},
+      beginPath: () => {},
+      moveTo: () => {},
+      arc: () => {},
+      quadraticCurveTo: () => {},
+      closePath: () => {},
+      fill: () => {},
+      stroke: () => {},
+      rect: () => {},
+      clip: () => {},
+      createLinearGradient: () => ({ addColorStop: () => {} }),
+      createRadialGradient: () => ({ addColorStop: () => {} }),
+      measureText: (t) => ({ width: String(t || "").length * 24 }),
+      fillText: () => {},
+      strokeText: () => {}
+    };
+
+    for (const pack of RESOLUME_V2_STYLE_PACKS) {
+      for (const mode of ["build-up", "sequential"]) {
+        const slide = generateSlideChoreography(
+          { uuid: `s-${pack.id}-${mode}`, groupName: "Chorus", text: "Baris satu\nBaris dua" },
+          pack.id,
+          { phraseMode: mode, seed: 42 }
+        );
+        for (const t of [0.16, 0.3, 0.65, 1.25]) {
+          expect(() =>
+            renderMotionFrame(mockCtx, slide, t, 960, 540, { isPreview: true })
+          ).not.toThrow();
+        }
+      }
+    }
+
+    // Verify 15fps posterization freezes identical snapshots inside a 1/15s bucket
+    const opsA = [];
+    const opsB = [];
+    const makeSpy = (arr) => ({
+      ...mockCtx,
+      fillText: (t, x, y) => arr.push([t, Math.round(x), Math.round(y)])
+    });
+    const celSlide = generateSlideChoreography(
+      { uuid: "cel-snap", groupName: "Verse", text: "Cahaya baru" },
+      "v2-cel-twos-swoosh",
+      { seed: 7 }
+    );
+    renderMotionFrame(makeSpy(opsA), celSlide, 0.21, 960, 540, { isPreview: true });
+    renderMotionFrame(makeSpy(opsB), celSlide, 0.24, 960, 540, { isPreview: true });
+    expect(opsA).toEqual(opsB);
+
+    let arcCurves = 0;
+    const arcSpy = { ...mockCtx, quadraticCurveTo: () => { arcCurves += 1; } };
+    for (const t of [0.05, 0.16, 0.3, 0.65]) {
+      renderMotionFrame(arcSpy, celSlide, t, 960, 540, { isPreview: true });
+    }
+    expect(arcCurves).toBe(0);
   });
 });

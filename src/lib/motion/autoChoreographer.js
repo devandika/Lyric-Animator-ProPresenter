@@ -9,7 +9,8 @@ import {
   createDefaultSlideSpec,
   computeTextHash,
   normalizeLyricText,
-  ENTRANCE_TYPES
+  ENTRANCE_TYPES,
+  RESOLUME_V2_ENTRANCE_TYPES
 } from "./motionSchema.js";
 import { getStylePackById } from "./stylePacks.js";
 
@@ -230,7 +231,7 @@ export function generateSlideChoreography(slideInput, stylePackId, options = {})
   // Vary entrance slightly on non-primary slides so consecutive slides feel handcrafted
   const isHighEnergy = section === "chorus" || section === "bridge" || section === "tag";
   let entranceType = pack.animation.entranceType;
-  if (options.allowVariation !== false && rand() > 0.62) {
+  if (!pack.lockEntrance && options.allowVariation !== false && rand() > 0.62) {
     const altPool = isHighEnergy
       ? [
           "pop-slam",
@@ -251,7 +252,8 @@ export function generateSlideChoreography(slideInput, stylePackId, options = {})
           "char-rack-focus",
           "italic-expand"
         ];
-    const validPool = altPool.filter((id) => ENTRANCE_TYPES.some((e) => e.id === id));
+    const allEntrances = [...ENTRANCE_TYPES, ...RESOLUME_V2_ENTRANCE_TYPES];
+    const validPool = altPool.filter((id) => allEntrances.some((e) => e.id === id));
     if (validPool.length > 0) {
       entranceType = validPool[Math.floor(rand() * validPool.length)];
     }
@@ -271,9 +273,11 @@ export function generateSlideChoreography(slideInput, stylePackId, options = {})
       (isHighEnergy ? 1.06 : 1.0)
   );
 
-  const staggerSec = Number(
-    Math.max(0.07, pack.animation.staggerSec * (isHighEnergy ? 0.88 : 1.05)).toFixed(2)
-  );
+  const staggerSec = pack.exactVfx
+    ? Number(pack.animation.staggerSec ?? 0.1)
+    : Number(
+        Math.max(0.07, pack.animation.staggerSec * (isHighEnergy ? 0.88 : 1.05)).toFixed(2)
+      );
 
   const { phrases, totalDurationSec } = buildSlidePhrases(base.text, {
     section,
@@ -311,8 +315,12 @@ export function generateSlideChoreography(slideInput, stylePackId, options = {})
     effects: {
       ...base.effects,
       ...pack.effects,
-      glowIntensity: Math.round((pack.effects.glowIntensity || 0) * energyBoost),
-      rgbSplit: Number(((pack.effects.rgbSplit || 0) * energyBoost).toFixed(1)),
+      glowIntensity: pack.exactVfx
+        ? Number(pack.effects.glowIntensity || 0)
+        : Math.round((pack.effects.glowIntensity || 0) * energyBoost),
+      rgbSplit: pack.exactVfx
+        ? Number(pack.effects.rgbSplit || 0)
+        : Number(((pack.effects.rgbSplit || 0) * energyBoost).toFixed(1)),
       echoCount:
         layoutMode === "echo-stack"
           ? Math.max(2, pack.effects.echoCount || 2)
