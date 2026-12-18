@@ -903,11 +903,250 @@ export const MOTION_STYLE_PACKS = [
   }
 ];
 
+export const INK_BRUSH_STYLE_PACKS = [
+  {
+    id: "ink-shodo-calligraphy",
+    name: "Ink Shodo Calligraphy",
+    category: "Kuas Tinta & Klasik",
+    description: "Gaya kuas tinta klasik Yuji Syuku dengan fade bersih dan aksen hangat.",
+    previewAccent: "#f59e0b",
+    defaultBpm: 76,
+    lockEntrance: true,
+    exactVfx: true,
+    typography: {
+      fontFamily: "Yuji Syuku",
+      secondaryFontFamily: "Yuji Mai",
+      fontWeight: 400,
+      heroFontWeight: 400,
+      fontSize: 100,
+      heroScale: 1.24,
+      scaleX: 1,
+      scaleY: 1,
+      letterSpacing: 2,
+      lineHeight: 1.2,
+      uppercase: false,
+      italicHero: false,
+      color: "#fef3c7",
+      accentColor: "#f59e0b",
+      secondaryColor: "#fde68a",
+      strokeWidth: 0,
+      strokeColor: "#000000"
+    },
+    animation: {
+      entranceType: "word-fade-clean",
+      unit: "word",
+      easing: "smooth-cinema",
+      staggerSec: 0.14,
+      animDurationSec: 0.6
+    },
+    effects: {
+      glowIntensity: 6,
+      glowColor: "#f59e0b",
+      rgbSplit: 0,
+      turbulenceAmount: 0,
+      motionBlur: 0.15,
+      sheenIntensity: 0,
+      echoCount: 0,
+      lightRays: 0,
+      accentSparks: 0,
+      gradientSweep: 0,
+      shadowBlur: 22,
+      shadowOpacity: 0.62
+    },
+    idle: { type: "slow-push", intensity: 0.25 },
+    sectionLayouts: {
+      verse: ["centered-hero", "stepped-editorial"],
+      prechorus: ["centered-hero"],
+      chorus: ["centered-hero"],
+      bridge: ["centered-hero"],
+      tag: ["centered-hero"]
+    }
+  },
+  {
+    id: "ink-dry-brush-rock",
+    name: "Dry Brush Kinetic",
+    category: "Kuas Tinta & Klasik",
+    description: "Sapuan kuas kering Rock Salt ekspresif dengan hentakan kinetik dan shadow tebal.",
+    previewAccent: "#fb923c",
+    defaultBpm: 124,
+    lockEntrance: true,
+    exactVfx: true,
+    typography: {
+      fontFamily: "Rock Salt",
+      secondaryFontFamily: "Yuji Boku",
+      fontWeight: 400,
+      heroFontWeight: 400,
+      fontSize: 82,
+      heroScale: 1.18,
+      scaleX: 1,
+      scaleY: 1,
+      letterSpacing: 3,
+      lineHeight: 1.28,
+      uppercase: true,
+      italicHero: false,
+      color: "#ffffff",
+      accentColor: "#fb923c",
+      secondaryColor: "#fed7aa",
+      strokeWidth: 0,
+      strokeColor: "#000000"
+    },
+    animation: {
+      entranceType: "pop-slam",
+      unit: "word",
+      easing: "snappy-pop",
+      staggerSec: 0.08,
+      animDurationSec: 0.36
+    },
+    effects: {
+      glowIntensity: 8,
+      glowColor: "#fb923c",
+      rgbSplit: 0,
+      turbulenceAmount: 4,
+      motionBlur: 0.25,
+      sheenIntensity: 0,
+      echoCount: 0,
+      lightRays: 0,
+      accentSparks: 0,
+      gradientSweep: 0,
+      shadowBlur: 24,
+      shadowOpacity: 0.65
+    },
+    idle: { type: "none", intensity: 0 },
+    sectionLayouts: {
+      verse: ["centered-hero"],
+      prechorus: ["centered-hero"],
+      chorus: ["centered-hero", "playful-tilt"],
+      bridge: ["centered-hero"],
+      tag: ["centered-hero"]
+    }
+  },
+  {
+    id: "ink-script-kaushan",
+    name: "Brush Script Gold",
+    category: "Kuas Tinta & Klasik",
+    description: "Kaligrafi kuas klasik Kaushan Script & Alex Brush dengan kilau sheen emas lembut.",
+    previewAccent: "#facc15",
+    defaultBpm: 90,
+    lockEntrance: true,
+    exactVfx: true,
+    typography: {
+      fontFamily: "Kaushan Script",
+      secondaryFontFamily: "Alex Brush",
+      fontWeight: 400,
+      heroFontWeight: 400,
+      fontSize: 102,
+      heroScale: 1.22,
+      scaleX: 1,
+      scaleY: 1,
+      letterSpacing: 1,
+      lineHeight: 1.22,
+      uppercase: false,
+      italicHero: false,
+      color: "#ffffff",
+      accentColor: "#facc15",
+      secondaryColor: "#fef08a",
+      strokeWidth: 0,
+      strokeColor: "#000000"
+    },
+    animation: {
+      entranceType: "blur-rise",
+      unit: "word",
+      easing: "smooth-cinema",
+      staggerSec: 0.12,
+      animDurationSec: 0.55
+    },
+    effects: {
+      glowIntensity: 7,
+      glowColor: "#facc15",
+      rgbSplit: 0,
+      turbulenceAmount: 0,
+      motionBlur: 0.2,
+      sheenIntensity: 0.45,
+      echoCount: 0,
+      lightRays: 0,
+      accentSparks: 0,
+      gradientSweep: 0,
+      shadowBlur: 20,
+      shadowOpacity: 0.58
+    },
+    idle: { type: "slow-push", intensity: 0.3 },
+    sectionLayouts: {
+      verse: ["centered-hero"],
+      prechorus: ["centered-hero"],
+      chorus: ["centered-hero"],
+      bridge: ["centered-hero"],
+      tag: ["centered-hero"]
+    }
+  },
+  {
+    id: "manuscript-blackletter",
+    name: "Gothic Manuscript",
+    category: "Kuas Tinta & Klasik",
+    description: "Tipografi manuskrip lama Blackletter (Grenze Gotisch & UnifrakturMaguntia) berwibawa.",
+    previewAccent: "#cbd5e1",
+    defaultBpm: 72,
+    lockEntrance: true,
+    exactVfx: true,
+    typography: {
+      fontFamily: "Grenze Gotisch",
+      secondaryFontFamily: "UnifrakturMaguntia",
+      fontWeight: 700,
+      heroFontWeight: 700,
+      fontSize: 106,
+      heroScale: 1.22,
+      scaleX: 1,
+      scaleY: 1,
+      letterSpacing: 2,
+      lineHeight: 1.18,
+      uppercase: false,
+      italicHero: false,
+      color: "#f8fafc",
+      accentColor: "#e2e8f0",
+      secondaryColor: "#94a3b8",
+      strokeWidth: 0,
+      strokeColor: "#000000"
+    },
+    animation: {
+      entranceType: "rack-focus",
+      unit: "word",
+      easing: "smooth-cinema",
+      staggerSec: 0.14,
+      animDurationSec: 0.65
+    },
+    effects: {
+      glowIntensity: 5,
+      glowColor: "#e2e8f0",
+      rgbSplit: 0,
+      turbulenceAmount: 0,
+      motionBlur: 0.18,
+      sheenIntensity: 0,
+      echoCount: 0,
+      lightRays: 0,
+      accentSparks: 0,
+      gradientSweep: 0,
+      shadowBlur: 24,
+      shadowOpacity: 0.65
+    },
+    idle: { type: "slow-push", intensity: 0.25 },
+    sectionLayouts: {
+      verse: ["centered-hero"],
+      prechorus: ["centered-hero"],
+      chorus: ["centered-hero"],
+      bridge: ["centered-hero"],
+      tag: ["centered-hero"]
+    }
+  }
+];
+
 import { RESOLUME_V2_STYLE_PACKS } from "./resolumeStylePacks.js";
 
 export { RESOLUME_V2_STYLE_PACKS };
 
-export const ALL_STYLE_PACKS = [...MOTION_STYLE_PACKS, ...RESOLUME_V2_STYLE_PACKS];
+export const ALL_STYLE_PACKS = [
+  ...MOTION_STYLE_PACKS,
+  ...RESOLUME_V2_STYLE_PACKS,
+  ...INK_BRUSH_STYLE_PACKS
+];
 
 export function getStylePackById(id) {
   return (

@@ -194,7 +194,7 @@ export function createDefaultSlideSpec({
     textHash: computeTextHash(cleanText),
     stylePackId: "worship-cinema-glow",
     layoutMode: "centered-hero",
-    phraseMode: "build-up", // "build-up" | "sequential"
+    phraseMode: "build-up", // "build-up" | "sequential" | "push-up"
     bpm: 76,
     seed: (index + 1) * 1337,
     totalDurationSec: 4.5,
@@ -391,6 +391,14 @@ export function applySlideSettingsToTarget(sourceSlide, targetSlide, { includeTi
     const nextOverride = hasSrcOverride ? cloneStyleOverride(srcPh.styleOverride) : {};
     const nextOffsetX = srcPh ? Number(srcPh.offsetX ?? 0) : Number(ph.offsetX ?? 0);
     const nextOffsetY = srcPh ? Number(srcPh.offsetY ?? 0) : Number(ph.offsetY ?? 0);
+    const nextPushJoinPrev =
+      srcPh && typeof srcPh.pushJoinPrev === "boolean"
+        ? srcPh.pushJoinPrev
+        : Boolean(ph.pushJoinPrev);
+    const nextPushUpAtSec =
+      srcPh && Number.isFinite(Number(srcPh.pushUpAtSec))
+        ? Number(srcPh.pushUpAtSec)
+        : ph.pushUpAtSec;
 
     if (!includeTimeline) {
       return {
@@ -398,7 +406,10 @@ export function applySlideSettingsToTarget(sourceSlide, targetSlide, { includeTi
         offsetX: nextOffsetX,
         offsetY: nextOffsetY,
         independent: hasSrcOverride,
-        styleOverride: nextOverride
+        styleOverride: nextOverride,
+        ...(typeof srcPh?.pushJoinPrev === "boolean" || typeof ph.pushJoinPrev === "boolean"
+          ? { pushJoinPrev: nextPushJoinPrev }
+          : {})
       };
     }
 
@@ -422,7 +433,13 @@ export function applySlideSettingsToTarget(sourceSlide, targetSlide, { includeTi
       offsetX: nextOffsetX,
       offsetY: nextOffsetY,
       independent: hasSrcOverride,
-      styleOverride: nextOverride
+      styleOverride: nextOverride,
+      ...(typeof srcPh?.pushJoinPrev === "boolean" || typeof ph.pushJoinPrev === "boolean"
+        ? { pushJoinPrev: nextPushJoinPrev }
+        : {}),
+      ...(Number.isFinite(Number(nextPushUpAtSec))
+        ? { pushUpAtSec: Number(nextPushUpAtSec) }
+        : {})
     };
   });
 

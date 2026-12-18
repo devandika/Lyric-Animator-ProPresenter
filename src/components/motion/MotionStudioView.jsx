@@ -14,7 +14,7 @@ import {
   findMatchingVersePositionSlides,
   applySlideSettingsToTarget
 } from "../../lib/motion/motionSchema";
-import { MOTION_STYLE_PACKS, RESOLUME_V2_STYLE_PACKS } from "../../lib/motion/stylePacks";
+import { MOTION_STYLE_PACKS, RESOLUME_V2_STYLE_PACKS, INK_BRUSH_STYLE_PACKS } from "../../lib/motion/stylePacks";
 import {
   generateSlideChoreography,
   generateSongChoreography,
@@ -1689,6 +1689,37 @@ export function MotionStudioView({ onBack = null } = {}) {
     );
   }
 
+  function getDefaultPushUpAtSec(phrase) {
+    const start = Number(phrase?.startTime ?? 0);
+    const dur = Math.max(0.2, Number(phrase?.duration ?? 1.2));
+    return Number((start + dur * 0.75).toFixed(2));
+  }
+
+  function togglePhrasePushJoinPrev(pIdx) {
+    if (pIdx <= 0) return;
+    updateActiveSlide(
+      (s) => {
+        const current = s.phrases?.[pIdx];
+        if (!current) return s;
+        const nextJoin = !current.pushJoinPrev;
+        return {
+          ...s,
+          phrases: s.phrases.map((ph, idx) => {
+            if (idx === pIdx) {
+              return { ...ph, pushJoinPrev: nextJoin };
+            }
+            // Ensure the line above has a visible yellow marker immediately when unlinked
+            if (idx === pIdx - 1 && !nextJoin && !Number.isFinite(Number(ph.pushUpAtSec))) {
+              return { ...ph, pushUpAtSec: getDefaultPushUpAtSec(ph) };
+            }
+            return ph;
+          })
+        };
+      },
+      { autoReplay: false }
+    );
+  }
+
   function togglePhraseIndependent(pIdx) {
     updateActiveSlide((s) => ({
       ...s,
@@ -1743,12 +1774,18 @@ export function MotionStudioView({ onBack = null } = {}) {
     try { audioRef.current?.pause?.(); } catch (_) { }
 
     setSelectedPhraseIdx(phraseIdx);
+    const origPushUpAt = Number.isFinite(Number(phrase.pushUpAtSec))
+      ? Number(phrase.pushUpAtSec)
+      : dragType === "pushup-marker"
+        ? getDefaultPushUpAtSec(phrase)
+        : null;
     dragStateRef.current = {
       phraseIdx,
-      dragType, // "move" | "resize-left" | "resize-right"
+      dragType, // "move" | "resize-left" | "resize-right" | "pushup-marker"
       startX: e.clientX,
       origStart: phrase.startTime ?? 0,
-      origDur: phrase.duration ?? 1.2
+      origDur: phrase.duration ?? 1.2,
+      origPushUpAt
     };
 
     const onMove = (ev) => {
@@ -1759,13 +1796,31 @@ export function MotionStudioView({ onBack = null } = {}) {
 
       updateActiveSlide(
         (s) => {
+          const maxWorkArea = Math.max(1.2, Math.min(30, Number(s.totalDurationSec || 4.5)));
           const nextPhrases = s.phrases.map((ph, idx) => {
             if (idx !== st.phraseIdx) return ph;
+            if (st.dragType === "pushup-marker") {
+              const basePush = Number.isFinite(st.origPushUpAt)
+                ? st.origPushUpAt
+                : getDefaultPushUpAtSec(ph);
+              const nextPushUpAt = Number(
+                Math.max(0.05, Math.min(maxWorkArea, basePush + deltaSec)).toFixed(2)
+              );
+              return {
+                ...ph,
+                pushUpAtSec: nextPushUpAt
+              };
+            }
             if (st.dragType === "move") {
               const nextStart = Number(Math.max(0.05, st.origStart + deltaSec).toFixed(2));
+              const shiftedPush =
+                Number.isFinite(st.origPushUpAt)
+                  ? { pushUpAtSec: Number(Math.max(0.05, Math.min(30, st.origPushUpAt + deltaSec)).toFixed(2)) }
+                  : {};
               return {
                 ...ph,
                 startTime: nextStart,
+                ...shiftedPush,
                 words: rescalePhraseWords(ph.words, nextStart, ph.duration ?? st.origDur)
               };
             }
@@ -2817,6 +2872,11 @@ export function MotionStudioView({ onBack = null } = {}) {
       itemsById[p.id] = item;
       if (!byCat.has(p.category)) byCat.set(p.category, { id: p.category, label: p.category });
     }
+    for (const p of INK_BRUSH_STYLE_PACKS) {
+      const item = { id: p.id, name: p.name, category: p.category };
+      itemsById[p.id] = item;
+      if (!byCat.has(p.category)) byCat.set(p.category, { id: p.category, label: p.category });
+    }
     return { categories: [...byCat.values()], itemsById };
   }, []);
 
@@ -3340,7 +3400,7 @@ export function MotionStudioView({ onBack = null } = {}) {
                 <>
                   <select
                     className="ms-select"
-                    style={{ width: 142, flexShrink: 0 }}
+                    style={{ width: 148, flexShrink: 0 }}
                     value={activeSlide.phraseMode || "build-up"}
                     onChange={(e) => {
                       const nextMode = e.target.value;
@@ -3363,6 +3423,7 @@ export function MotionStudioView({ onBack = null } = {}) {
                   >
                     <option value="build-up">Mode: Build-Up</option>
                     <option value="sequential">Mode: Sequential</option>
+                    <option value="push-up">Mode: Push-Up</option>
                   </select>
                 </>
               )}
@@ -3653,11 +3714,13 @@ export function MotionStudioView({ onBack = null } = {}) {
                 <div className="ms-ae-timeline" onWheel={handleTimelineWheel}>
                   <div className="ms-ae-scroll-y">
                     {/* Fixed Left Column: BARIS / LAYER (physically isolated, never overlapped by playhead/bars) */}
-                    <div className="ms-ae-left-col">
+                    <div className={`ms-ae-left-col ${activeSlide.phraseMode === "push-up" ? "push-up-mode" : ""}`}>
                       <div className="ms-ae-ruler-spacer">BARIS / LAYER</div>
                       {phrases.map((phrase, pIdx) => {
                         const isSel = selectedPhraseIdx === pIdx;
                         const isIndep = Boolean(phrase.independent);
+                        const isPushUp = activeSlide.phraseMode === "push-up";
+                        const isJoinedPrev = Boolean(phrase.pushJoinPrev);
                         return (
                           <div
                             key={phrase.id || pIdx}
@@ -3670,6 +3733,20 @@ export function MotionStudioView({ onBack = null } = {}) {
                             >
                               #{pIdx + 1} {phrase.text.replace(/\n/g, " / ")}
                             </span>
+                            {isPushUp && pIdx > 0 && (
+                              <button
+                                type="button"
+                                className={`ms-line-mode-btn ms-line-push-join-btn ${isJoinedPrev ? "linked" : ""}`}
+                                onClick={() => togglePhrasePushJoinPrev(pIdx)}
+                                title={
+                                  isJoinedPrev
+                                    ? `Posisi tergabung dengan Baris #${pIdx} (muncul & naik bareng tanpa garis kuning di antara) — klik untuk pisah`
+                                    : `Terpisah dari Baris #${pIdx} — klik untuk gabungkan posisi dengan Baris #${pIdx} (hanya baris berdekatan)`
+                                }
+                              >
+                                {isJoinedPrev ? "↑ Gabung" : "↑ Pisah"}
+                              </button>
+                            )}
                             <button
                               type="button"
                               className={`ms-line-mode-btn ${isIndep ? "independent" : ""}`}
@@ -3734,6 +3811,14 @@ export function MotionStudioView({ onBack = null } = {}) {
                           const widthPx = Math.max(18, (phrase.duration ?? 1.2) * effectivePxPerSec);
                           const isSel = selectedPhraseIdx === pIdx;
                           const isIndep = Boolean(phrase.independent);
+                          const showPushMarker =
+                            activeSlide.phraseMode === "push-up" &&
+                            pIdx < phrases.length - 1 &&
+                            !phrases[pIdx + 1]?.pushJoinPrev;
+                          const pushUpAtSec = Number.isFinite(Number(phrase.pushUpAtSec))
+                            ? Number(phrase.pushUpAtSec)
+                            : getDefaultPushUpAtSec(phrase);
+                          const pushUpLeftPx = Math.max(0, pushUpAtSec * effectivePxPerSec);
 
                           return (
                             <div
@@ -3763,6 +3848,14 @@ export function MotionStudioView({ onBack = null } = {}) {
                                   onPointerDown={(e) => handleLineBarPointerDown(e, pIdx, "resize-right")}
                                 />
                               </div>
+                              {showPushMarker && (
+                                <div
+                                  className="ms-line-pushup-marker"
+                                  style={{ left: `${pushUpLeftPx}px` }}
+                                  onPointerDown={(e) => handleLineBarPointerDown(e, pIdx, "pushup-marker")}
+                                  title={`Geser garis kuning untuk atur detik Baris #${pIdx + 1} naik (${pushUpAtSec.toFixed(2)}s)`}
+                                />
+                              )}
                             </div>
                           );
                         })}

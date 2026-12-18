@@ -4,6 +4,7 @@ import os from "os";
 import path from "path";
 import { createRequire } from "module";
 import {
+  buildSlidePhrases,
   classifySongSection,
   detectHeroWordIndices,
   generateSlideChoreography,
@@ -30,6 +31,7 @@ import { getGroupedLegacyEntrances, evalLegacyPresetEntrance } from "../motion/l
 import {
   MOTION_STYLE_PACKS,
   RESOLUME_V2_STYLE_PACKS,
+  INK_BRUSH_STYLE_PACKS,
   ALL_STYLE_PACKS,
   getStylePackById
 } from "../motion/stylePacks.js";
@@ -903,7 +905,8 @@ describe("Motion Lyric Studio — Resolume V2 Built-In Pack (35 separate styles)
   it("keeps original 16 packs untouched and adds 35 distinct V2 packs with zero collisions", () => {
     expect(MOTION_STYLE_PACKS).toHaveLength(16);
     expect(RESOLUME_V2_STYLE_PACKS).toHaveLength(35);
-    expect(ALL_STYLE_PACKS).toHaveLength(51);
+    expect(INK_BRUSH_STYLE_PACKS).toHaveLength(4);
+    expect(ALL_STYLE_PACKS).toHaveLength(55);
 
     const origIds = new Set(MOTION_STYLE_PACKS.map((p) => p.id));
     const v2Ids = new Set();
@@ -1039,5 +1042,179 @@ describe("Motion Lyric Studio — Resolume V2 Built-In Pack (35 separate styles)
       renderMotionFrame(arcSpy, celSlide, t, 960, 540, { isPreview: true });
     }
     expect(arcCurves).toBe(0);
+  });
+});
+
+describe("Motion Lyric Studio — Push-Up Mode (dynamic line reflow)", () => {
+  it("keeps every line separate with default pushUpAtSec markers on all lines except the last", () => {
+    const twoLine = buildSlidePhrases("Baris satu\nBaris dua", {
+      phraseMode: "push-up",
+      bpm: 80,
+      staggerSec: 0.12
+    });
+    expect(twoLine.phrases).toHaveLength(2);
+    expect(twoLine.phrases.map((p) => p.text)).toEqual(["Baris satu", "Baris dua"]);
+    expect(twoLine.phrases[0].pushUpAtSec).toBeGreaterThan(twoLine.phrases[0].startTime);
+    expect(twoLine.phrases[0].pushUpAtSec).toBeLessThan(
+      twoLine.phrases[0].startTime + twoLine.phrases[0].duration
+    );
+    expect(twoLine.phrases[1].pushUpAtSec).toBeUndefined();
+    expect(twoLine.phrases[1].pushJoinPrev).toBe(false);
+
+    const fourLine = buildSlidePhrases("Satu\nDua\nTiga\nEmpat", {
+      phraseMode: "push-up",
+      bpm: 80,
+      staggerSec: 0.12
+    });
+    expect(fourLine.phrases).toHaveLength(4);
+    expect(fourLine.phrases.map((p) => p.text)).toEqual(["Satu", "Dua", "Tiga", "Empat"]);
+    expect(fourLine.phrases[0].pushUpAtSec).toBeTypeOf("number");
+    expect(fourLine.phrases[1].pushUpAtSec).toBeTypeOf("number");
+    expect(fourLine.phrases[2].pushUpAtSec).toBeTypeOf("number");
+    expect(fourLine.phrases[3].pushUpAtSec).toBeUndefined();
+
+    // Verify existing sequential mode keeps its original 2-line split behavior untouched
+    const seqTwo = buildSlidePhrases("Baris satu\nBaris dua", {
+      phraseMode: "sequential",
+      bpm: 80,
+      staggerSec: 0.12
+    });
+    expect(seqTwo.phrases).toHaveLength(2);
+  });
+
+  it("triggers Line 1 rise from pushUpAtSec while keeping Line 2 locked at its final Y and supports adjacent group joins", () => {
+    const noop = () => {};
+    const mockCtx = {
+      save: noop,
+      restore: noop,
+      clearRect: noop,
+      fillRect: noop,
+      translate: noop,
+      rotate: noop,
+      scale: noop,
+      beginPath: noop,
+      moveTo: noop,
+      arc: noop,
+      quadraticCurveTo: noop,
+      closePath: noop,
+      fill: noop,
+      stroke: noop,
+      rect: noop,
+      clip: noop,
+      createLinearGradient: () => ({ addColorStop: noop }),
+      createRadialGradient: () => ({ addColorStop: noop }),
+      measureText: (t) => ({ width: String(t || "").length * 24 }),
+      fillText: noop,
+      strokeText: noop
+    };
+
+    const slide = generateSlideChoreography(
+      { uuid: "push-1", groupName: "Verse", text: "Baris satu\nBaris dua" },
+      "v2-cond-shadow-stagger",
+      { phraseMode: "push-up", bpm: 80, seed: 42 }
+    );
+    slide.idle = { type: "none", intensity: 0 };
+    // Put yellow marker intentionally AFTER Line 2 startTime to prove it decouples from Line 2
+    const triggerSec = 2.0;
+    slide.phrases[0].pushUpAtSec = triggerSec;
+
+    // 1. Before pushUpAtSec (even if Line 2 already started): Line 1 sits right at center (540), Line 2 is already at final Y
+    const boxesBefore = [];
+    renderMotionFrame(mockCtx, slide, triggerSec - 0.1, 1920, 1080, { hitBoxes: boxesBefore });
+    expect(boxesBefore).toHaveLength(2);
+    expect(Math.abs(boxesBefore[0].centerY - 540)).toBeLessThan(0.5);
+    const line2FinalY = boxesBefore[1].centerY;
+    expect(line2FinalY).toBeGreaterThan(540);
+
+    // 2. Midway through rise: Line 1 moves up; Line 2 stays locked at final Y
+    const boxesMid = [];
+    renderMotionFrame(mockCtx, slide, triggerSec + 0.3, 1920, 1080, { hitBoxes: boxesMid });
+    expect(boxesMid[0].centerY).toBeLessThan(540);
+    expect(Math.abs(boxesMid[1].centerY - line2FinalY)).toBeLessThan(0.01);
+
+    // 3. After curve settles (0.85s): Line 1 above center, Line 2 still locked at final Y, balanced around 540
+    const boxesAfter = [];
+    renderMotionFrame(mockCtx, slide, triggerSec + 0.95, 1920, 1080, { hitBoxes: boxesAfter });
+    expect(boxesAfter[0].centerY).toBeLessThan(boxesMid[0].centerY);
+    expect(Math.abs(boxesAfter[1].centerY - line2FinalY)).toBeLessThan(0.01);
+    const pairMidY = (boxesAfter[0].centerY + boxesAfter[1].centerY) / 2;
+    expect(Math.abs(pairMidY - 540)).toBeLessThan(0.5);
+
+    // 3b. Strictly monotonic curve: never overshoots upward or drops back down, and Line 2 never moves
+    let prevY = 540;
+    for (const dt of [0.05, 0.15, 0.3, 0.45, 0.6, 0.75, 0.85, 0.95]) {
+      const sampleBoxes = [];
+      renderMotionFrame(mockCtx, slide, triggerSec + dt, 1920, 1080, { hitBoxes: sampleBoxes });
+      expect(sampleBoxes[0].centerY).toBeLessThanOrEqual(prevY + 0.001);
+      expect(sampleBoxes[0].centerY).toBeGreaterThanOrEqual(boxesAfter[0].centerY - 0.001);
+      expect(Math.abs(sampleBoxes[1].centerY - line2FinalY)).toBeLessThan(0.01);
+      prevY = sampleBoxes[0].centerY;
+    }
+
+    // 4. Adjacent group join on 4-line slide: join 1+2 (pushJoinPrev on #2), keep #3 & #4 separate
+    const fourSlide = generateSlideChoreography(
+      { uuid: "push-4", groupName: "Chorus", text: "Baris satu\nBaris dua\nBaris tiga\nBaris empat" },
+      "v2-cond-shadow-stagger",
+      { phraseMode: "push-up", bpm: 80, seed: 11 }
+    );
+    fourSlide.idle = { type: "none", intensity: 0 };
+    fourSlide.phrases[1].pushJoinPrev = true;
+    fourSlide.phrases[1].pushUpAtSec = 1.5;
+    fourSlide.phrases[2].pushUpAtSec = 3.0;
+
+    const gBefore = [];
+    const gMid = [];
+    const gSettled = [];
+    renderMotionFrame(mockCtx, fourSlide, 1.4, 1920, 1080, { hitBoxes: gBefore });
+    renderMotionFrame(mockCtx, fourSlide, 1.85, 1920, 1080, { hitBoxes: gMid });
+    renderMotionFrame(mockCtx, fourSlide, 4.1, 1920, 1080, { hitBoxes: gSettled });
+
+    // Lines 1 & 2 maintain rigid constant spacing as they rise together on Baris 2's marker
+    const spacingBefore = gBefore[1].centerY - gBefore[0].centerY;
+    const spacingMid = gMid[1].centerY - gMid[0].centerY;
+    expect(Math.abs(spacingMid - spacingBefore)).toBeLessThan(0.01);
+    expect(gMid[0].centerY).toBeLessThan(gBefore[0].centerY);
+    expect(gMid[1].centerY).toBeLessThan(gBefore[1].centerY);
+    // Line 4 stays locked at its final Y throughout
+    expect(Math.abs(gBefore[3].centerY - gSettled[3].centerY)).toBeLessThan(0.01);
+    expect(Math.abs(gMid[3].centerY - gSettled[3].centerY)).toBeLessThan(0.01);
+    // Final 4 lines sit symmetrically centered around 540
+    expect(Math.abs((gSettled[0].centerY + gSettled[3].centerY) / 2 - 540)).toBeLessThan(0.5);
+
+    // 5. Smoke render across packs in push-up mode
+    for (const packId of ["worship-cinema-glow", "v2-cond-shadow-stagger", "v2-cel-twos-swoosh"]) {
+      const s = generateSlideChoreography(
+        { uuid: `push-${packId}`, groupName: "Chorus", text: "Baris satu\nBaris dua\nBaris tiga\nBaris empat" },
+        packId,
+        { phraseMode: "push-up", seed: 11 }
+      );
+      expect(() => renderMotionFrame(mockCtx, s, 0.5, 960, 540, { isPreview: true })).not.toThrow();
+      expect(() => renderMotionFrame(mockCtx, s, 1.8, 960, 540, { isPreview: true })).not.toThrow();
+    }
+  });
+
+  it("preserves phraseMode 'push-up', pushUpAtSec, and pushJoinPrev through normalizeSongProject persistence", () => {
+    const normalized = normalizeSongProject({
+      songId: "song-push-test",
+      title: "Push Test",
+      slides: [
+        {
+          slideId: "s1",
+          text: "Satu\nDua",
+          phraseMode: "push-up",
+          phrases: [
+            { id: "p1", text: "Satu", startTime: 0.1, duration: 1.2, pushUpAtSec: 1.0 },
+            { id: "p2", text: "Dua", startTime: 1.5, duration: 1.2, pushJoinPrev: true }
+          ]
+        },
+        { slideId: "s2", text: "Tiga\nEmpat", phraseMode: "sequential" },
+        { slideId: "s3", text: "Lima\nEnam", phraseMode: "unknown-mode" }
+      ]
+    });
+    expect(normalized.slides[0].phraseMode).toBe("push-up");
+    expect(normalized.slides[0].phrases[0].pushUpAtSec).toBe(1.0);
+    expect(normalized.slides[0].phrases[1].pushJoinPrev).toBe(true);
+    expect(normalized.slides[1].phraseMode).toBe("sequential");
+    expect(normalized.slides[2].phraseMode).toBe("build-up");
   });
 });

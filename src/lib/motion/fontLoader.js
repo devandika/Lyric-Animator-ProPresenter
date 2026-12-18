@@ -20,7 +20,16 @@ export const CURATED_GOOGLE_FONT_FAMILIES = [
   "Space Grotesk",
   "Plus Jakarta Sans",
   "Syne",
-  "Caveat"
+  "Caveat",
+  "Yuji Syuku",
+  "Yuji Mai",
+  "Yuji Boku",
+  "Kaushan Script",
+  "Alex Brush",
+  "Rock Salt",
+  "UnifrakturMaguntia",
+  "Grenze Gotisch",
+  "Pirata One"
 ];
 
 let loadPromise = null;

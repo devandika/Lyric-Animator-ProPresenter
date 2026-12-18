@@ -1275,12 +1275,72 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
     ctx.restore();
   }
 
+  const isPushUpMode = slideSpec.phraseMode === "push-up";
+  const isSequentialMode = slideSpec.phraseMode === "sequential";
+  const pushDurSec = Math.max(
+    0.4,
+    Math.min(1.6, Number(slideSpec.animation?.linePushDurationSec || 0.85))
+  );
+  const PUSH_UP_CURVE = [0.35, 0, 0.18, 1];
+  const linePushShiftY = new Array(lineLayouts.length).fill(0);
+
+  if (isPushUpMode && lineLayouts.length > 1) {
+    // Group adjacent lines when the following line sets pushJoinPrev === true
+    const pushGroups = [];
+    const lineToGroup = new Array(lineLayouts.length).fill(0);
+    lineLayouts.forEach((line, lIdx) => {
+      const phrase = slideSpec.phrases?.[line.phraseIdx] || phraseEntries[line.phraseIdx]?.phrase || null;
+      const prevLine = lIdx > 0 ? lineLayouts[lIdx - 1] : null;
+      const samePhrase = prevLine && prevLine.phraseIdx === line.phraseIdx;
+      const joinPrev = lIdx > 0 && (samePhrase || Boolean(phrase?.pushJoinPrev));
+      if (lIdx === 0 || !joinPrev) {
+        pushGroups.push({
+          lines: [lIdx],
+          height: line.lineHeightPx,
+          lastPhraseIdx: line.phraseIdx
+        });
+      } else {
+        const g = pushGroups[pushGroups.length - 1];
+        g.lines.push(lIdx);
+        g.height += line.lineHeightPx;
+        g.lastPhraseIdx = line.phraseIdx;
+      }
+      lineToGroup[lIdx] = pushGroups.length - 1;
+    });
+
+    const groupProgress = pushGroups.map((g, gIdx) => {
+      if (gIdx === pushGroups.length - 1) return 1;
+      const phrase = slideSpec.phrases?.[g.lastPhraseIdx] || phraseEntries[g.lastPhraseIdx]?.phrase || null;
+      const fallbackTrigger =
+        Number(phrase?.startTime ?? 0) +
+        Math.max(0.2, Number(phrase?.duration ?? 1.2)) * 0.75;
+      const triggerSec = Number.isFinite(Number(phrase?.pushUpAtSec))
+        ? Number(phrase.pushUpAtSec)
+        : fallbackTrigger;
+      const rawP = clamp01((timeSec - triggerSec) / pushDurSec);
+      return evalEasing(rawP, "smooth-cinema", PUSH_UP_CURVE);
+    });
+
+    // Only preceding groups shift upward; newly entering groups spawn directly at their final settled Y
+    const groupShiftDown = new Array(pushGroups.length).fill(0);
+    for (let g = 0; g < pushGroups.length; g++) {
+      let shift = 0;
+      for (let k = g + 1; k < pushGroups.length; k++) {
+        shift += (1 - groupProgress[k - 1]) * (pushGroups[k].height / 2);
+      }
+      groupShiftDown[g] = shift;
+    }
+
+    for (let lIdx = 0; lIdx < lineLayouts.length; lIdx++) {
+      linePushShiftY[lIdx] = groupShiftDown[lineToGroup[lIdx]];
+    }
+  }
+
   let cursorY = -totalBlockHeight / 2;
   let globalWordIdx = 0;
 
   // Compute when ALL lines in the slide (or active sequential phrase) have finished entering,
   // so Echo Outline Stack waits until all lines are in before expanding outward.
-  const isSequentialMode = slideSpec.phraseMode === "sequential";
   const echoTimingPhrases = isSequentialMode
     ? phraseEntries.map((e) => e.phrase)
     : Array.isArray(slideSpec.phrases) && slideSpec.phrases.length > 0
@@ -1306,7 +1366,8 @@ function renderPhraseGroup(ctx, slideSpec, phraseEntries, timeSec, width, height
 
   lineLayouts.forEach((line, lIdx) => {
     const typo = line.lineTypo;
-    const lineY = cursorY + line.lineHeightPx / 2 + line.lineOffsetY * scaleGlobal;
+    const lineY =
+      cursorY + line.lineHeightPx / 2 + linePushShiftY[lIdx] + line.lineOffsetY * scaleGlobal;
     cursorY += line.lineHeightPx;
 
     let lineStartX = -line.totalLineWidth / 2 + line.lineOffsetX * scaleGlobal;

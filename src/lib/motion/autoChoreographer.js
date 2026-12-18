@@ -122,7 +122,8 @@ export function buildSlidePhrases(
   const beatSec = 60 / Math.max(45, Math.min(200, Number(bpm) || 76));
   const wordStep = Math.max(0.08, Math.min(0.45, staggerSec || beatSec * 0.28));
 
-  // In sequential mode with >= 3 lines, group into 2-line phrases (like Resolume clips)
+  // In sequential mode with >= 3 lines, group into 2-line phrases (like Resolume clips).
+  // Both build-up and push-up keep every line as its own phrase for independent timeline/Whisper control.
   let phraseGroups = [];
   if (phraseMode === "sequential" && rawLines.length >= 3) {
     for (let i = 0; i < rawLines.length; i += 2) {
@@ -131,7 +132,7 @@ export function buildSlidePhrases(
   } else if (phraseMode === "sequential" && rawLines.length === 2) {
     phraseGroups = [rawLines[0], rawLines[1]];
   } else {
-    // build-up: each line is a phrase that stays visible while next lines arrive
+    // build-up & push-up: each line stays its own phrase
     phraseGroups = rawLines;
   }
 
@@ -177,6 +178,9 @@ export function buildSlidePhrases(
 
     if (phraseMode === "sequential") {
       cursor = phraseStart + phraseDuration + 0.15;
+    } else if (phraseMode === "push-up") {
+      // Short breathing gap so the current line settles at center before the next line pushes it up
+      cursor = wordCursor + Math.max(0.38, Math.min(0.65, beatSec * 0.55));
     } else {
       cursor = wordCursor + Math.min(0.42, beatSec * 0.4);
     }
@@ -188,6 +192,10 @@ export function buildSlidePhrases(
       duration: phraseDuration,
       independent: false,
       styleOverride: {},
+      ...(phraseMode === "push-up" && pIdx < phraseGroups.length - 1
+        ? { pushUpAtSec: Number((phraseStart + phraseDuration * 0.75).toFixed(2)) }
+        : {}),
+      ...(phraseMode === "push-up" && pIdx > 0 ? { pushJoinPrev: false } : {}),
       words
     };
   });
@@ -269,7 +277,7 @@ export function generateSlideChoreography(slideInput, stylePackId, options = {})
   const energyBoost = isHighEnergy ? 1.18 : section === "prechorus" ? 1.08 : 0.94;
   const fontSize = Math.round(
     pack.typography.fontSize *
-      (lineCount >= 4 && phraseMode === "build-up" ? 0.84 : lineCount <= 2 ? 1.08 : 1.0) *
+      (lineCount >= 4 && phraseMode !== "sequential" ? 0.84 : lineCount <= 2 ? 1.08 : 1.0) *
       (isHighEnergy ? 1.06 : 1.0)
   );
 

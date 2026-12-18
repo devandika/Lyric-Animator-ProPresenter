@@ -723,6 +723,10 @@
   z-index: 30;
 }
 
+.ms-ae-left-col.push-up-mode {
+  width: 222px;
+}
+
 .ms-ae-tracks-viewport {
   flex: 1;
   min-width: 0;
@@ -925,6 +929,53 @@
   background: rgba(245, 158, 11, 0.08);
   border-color: rgba(245, 158, 11, 0.38);
   color: #f6c453;
+}
+
+.ms-line-push-join-btn.linked {
+  background: rgba(250, 204, 21, 0.14);
+  border-color: rgba(250, 204, 21, 0.55);
+  color: #fde047;
+}
+
+.ms-line-pushup-marker {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 12px;
+  margin-left: -6px;
+  cursor: ew-resize;
+  z-index: 6;
+  touch-action: none;
+}
+
+.ms-line-pushup-marker::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 7px;
+  height: 5px;
+  border-radius: 1.5px;
+  background: #facc15;
+  border: 1px solid rgba(0, 0, 0, 0.72);
+}
+
+.ms-line-pushup-marker::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: #facc15;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+.ms-line-pushup-marker:hover::before,
+.ms-line-pushup-marker:hover::after {
+  background: #fef08a;
 }
 
 .ms-line-lane {

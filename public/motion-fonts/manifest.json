@@ -226,5 +226,59 @@
         "weight":  700,
         "style":  "normal",
         "file":  "Caveat-700-normal.ttf"
+    },
+    {
+        "family":  "Yuji Syuku",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "YujiSyuku-400-normal.ttf"
+    },
+    {
+        "family":  "Yuji Mai",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "YujiMai-400-normal.ttf"
+    },
+    {
+        "family":  "Yuji Boku",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "YujiBoku-400-normal.ttf"
+    },
+    {
+        "family":  "Kaushan Script",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "KaushanScript-400-normal.ttf"
+    },
+    {
+        "family":  "Alex Brush",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "AlexBrush-400-normal.ttf"
+    },
+    {
+        "family":  "Rock Salt",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "RockSalt-400-normal.ttf"
+    },
+    {
+        "family":  "UnifrakturMaguntia",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "UnifrakturMaguntia-400-normal.ttf"
+    },
+    {
+        "family":  "Grenze Gotisch",
+        "weight":  700,
+        "style":  "normal",
+        "file":  "GrenzeGotisch-700-normal.ttf"
+    },
+    {
+        "family":  "Pirata One",
+        "weight":  400,
+        "style":  "normal",
+        "file":  "PirataOne-400-normal.ttf"
     }
 ]

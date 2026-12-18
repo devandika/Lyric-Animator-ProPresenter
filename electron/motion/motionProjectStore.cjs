@@ -16,7 +16,10 @@ function normalizeSlideSpec(slide, idx = 0) {
     text: String(s.text || ""),
     stylePackId: String(s.stylePackId || "worship-cinema-glow"),
     layoutMode: String(s.layoutMode || "centered-hero"),
-    phraseMode: s.phraseMode === "sequential" ? "sequential" : "build-up",
+    phraseMode:
+      s.phraseMode === "sequential" || s.phraseMode === "push-up"
+        ? s.phraseMode
+        : "build-up",
     bpm: Number(s.bpm) || 80,
     totalDurationSec: Number(s.totalDurationSec) || 4.5,
     holdDurationSec: Number(s.holdDurationSec) || 1.6,
