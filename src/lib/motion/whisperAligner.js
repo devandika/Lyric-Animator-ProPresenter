@@ -502,6 +502,7 @@ export function alignWhisperToSlides(slides, whisperWords = [], bpm = 80) {
       ...slide,
       bpm: Math.round(bpm),
       audioStartSec,
+      audioStartManual: false,
       whisperMatched: Boolean(anchor),
       phrases: updatedPhrases,
       totalDurationSec
@@ -614,7 +615,7 @@ export function realignSingleSlideAfterTime(
   maxAudioEndSec = null,
   fallbackStartSec = null
 ) {
-  if (!slide) return slide;
+  if (!slide || slide.audioStartManual) return slide;
   const minT = Math.max(0, Number(minAudioStartSec) || 0);
   const hasMaxBound =
     Number.isFinite(Number(maxAudioEndSec)) && Number(maxAudioEndSec) > minT + 1.2;

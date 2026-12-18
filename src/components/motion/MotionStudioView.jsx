@@ -815,48 +815,53 @@ export function MotionStudioView({ onBack = null } = {}) {
     setFullAudioTime(initialSlideOffset);
   }, [activeSongId, activeSong?.audioUrl]);
 
-  // Keep full-song audio progress bar synced to the selected slide's start timestamp,
-  // and if this slide is still behind/stuck at the previous slide's timestamp, auto re-detect ONLY this slide!
+  // Auto re-detect ONLY non-manual slides when switching onto a slide still stuck behind the previous slide's end pin.
+  // Never fires just because the user clicked -0.5s / +0.5s / Set on the current slide.
   useEffect(() => {
     if (!activeSong?.audioUrl || !activeSlide) return;
     if (fullAudioPlayingRef.current) return;
+    if (activeSlideIdx <= 0 || activeSlide.audioStartManual) return;
 
-    if (activeSlideIdx > 0) {
-      const prevSlide = activeSong.slides?.[activeSlideIdx - 1];
-      const prevStart = Number(prevSlide?.audioStartSec);
-      const curStart = Number(activeSlide.audioStartSec ?? 0);
-      const audioDur = Number(activeSong.audioDurationSec || 0);
-      const prevEnd = getSlideAudioEndSec(prevSlide, audioDur > 0 ? audioDur : Infinity);
-      if (Number.isFinite(prevStart) && curStart < prevEnd - 0.05) {
-        const minCurStart = prevEnd;
-        const fallbackCurStart = prevEnd;
-        const nextSlide = activeSong.slides?.[activeSlideIdx + 1];
-        const maxCurEnd =
-          nextSlide && Number(nextSlide.audioStartSec ?? 0) > minCurStart + 1.2
-            ? Number(nextSlide.audioStartSec)
-            : null;
-        const updatedCur = realignSingleSlideAfterTime(
-          activeSlide,
-          activeSong.whisperWords || [],
-          minCurStart,
-          activeSong.bpm || 80,
-          maxCurEnd,
-          fallbackCurStart
-        );
-        const nextSlides = activeSong.slides.map((s, idx) =>
-          idx === activeSlideIdx ? updatedCur : s
-        );
-        persistSong({ ...activeSong, slides: nextSlides }, { immediate: true });
-        fullAudioTimeRef.current = updatedCur.audioStartSec;
-        setFullAudioTime(updatedCur.audioStartSec);
-        if (audioRef.current && audioRef.current.readyState >= 1) {
-          try {
-            audioRef.current.currentTime = updatedCur.audioStartSec;
-          } catch (_) { }
-        }
-        return;
+    const prevSlide = activeSong.slides?.[activeSlideIdx - 1];
+    const prevStart = Number(prevSlide?.audioStartSec);
+    const curStart = Number(activeSlide.audioStartSec ?? 0);
+    const audioDur = Number(activeSong.audioDurationSec || 0);
+    const prevEnd = getSlideAudioEndSec(prevSlide, audioDur > 0 ? audioDur : Infinity);
+    if (Number.isFinite(prevStart) && curStart < prevEnd - 0.05) {
+      const minCurStart = prevEnd;
+      const fallbackCurStart = prevEnd;
+      const nextSlide = activeSong.slides?.[activeSlideIdx + 1];
+      const maxCurEnd =
+        nextSlide && Number(nextSlide.audioStartSec ?? 0) > minCurStart + 1.2
+          ? Number(nextSlide.audioStartSec)
+          : null;
+      const updatedCur = realignSingleSlideAfterTime(
+        activeSlide,
+        activeSong.whisperWords || [],
+        minCurStart,
+        activeSong.bpm || 80,
+        maxCurEnd,
+        fallbackCurStart
+      );
+      if (updatedCur === activeSlide) return;
+      const nextSlides = activeSong.slides.map((s, idx) =>
+        idx === activeSlideIdx ? updatedCur : s
+      );
+      persistSong({ ...activeSong, slides: nextSlides }, { immediate: true });
+      fullAudioTimeRef.current = updatedCur.audioStartSec;
+      setFullAudioTime(updatedCur.audioStartSec);
+      if (audioRef.current && audioRef.current.readyState >= 1) {
+        try {
+          audioRef.current.currentTime = updatedCur.audioStartSec;
+        } catch (_) { }
       }
     }
+  }, [activeSongId, activeSlideIdx, activeSong?.audioUrl]);
+
+  // Keep full-song audio progress bar synced to the selected slide's start timestamp (pure playhead sync, never mutates timeline)
+  useEffect(() => {
+    if (!activeSong?.audioUrl || !activeSlide) return;
+    if (fullAudioPlayingRef.current) return;
 
     const slideStart = Math.max(0, Number(activeSlide.audioStartSec || 0));
     fullAudioTimeRef.current = slideStart;
@@ -2606,6 +2611,7 @@ export function MotionStudioView({ onBack = null } = {}) {
     const cleanedSlides = (activeSong.slides || []).map((s) => {
       const next = { ...s };
       delete next.audioStartSec;
+      delete next.audioStartManual;
       return next;
     });
     await persistSong(
@@ -2716,7 +2722,7 @@ export function MotionStudioView({ onBack = null } = {}) {
     const prevSlide = slidesArr[prevSlideIdx];
     const nextIdx = prevSlideIdx + 1;
     const nextSlide = slidesArr[nextIdx];
-    if (!prevSlide || !nextSlide) return null;
+    if (!prevSlide || !nextSlide || nextSlide.audioStartManual) return null;
 
     const prevStart = Number(prevSlide.audioStartSec);
     if (!Number.isFinite(prevStart)) return null;
@@ -2752,22 +2758,19 @@ export function MotionStudioView({ onBack = null } = {}) {
     const clamped = Number(Math.max(0, Number(targetSec) || 0).toFixed(2));
     setFullAudioPlaying(false);
 
-    let realignedNextInfo = "";
     const nextSlides = currentSong.slides.map((s) => s);
-    nextSlides[curSlideIdx] = { ...curSlide, audioStartSec: clamped };
-
-    const realigned = realignNextSlideAfterPrevEnd(currentSong, curSlideIdx, nextSlides);
-    if (realigned) {
-      nextSlides[realigned.nextIdx] = realigned.updatedNext;
-      realignedNextInfo = ` · Slide #${realigned.nextIdx + 1} dideteksi ulang ke ${formatMmSs(realigned.updatedNext.audioStartSec, true)}`;
-    }
+    nextSlides[curSlideIdx] = {
+      ...curSlide,
+      audioStartSec: clamped,
+      audioStartManual: true
+    };
 
     fullAudioPlayingRef.current = false;
     setFullAudioPlaying(false);
     persistSong({ ...currentSong, slides: nextSlides }, { immediate: true });
     currentTimeRef.current = 0;
     setIsPlaying(true);
-    notify(`Awal audio Slide #${curSlideIdx + 1} diatur ke ${formatMmSs(clamped, true)}${realignedNextInfo}.`);
+    notify(`Awal audio Slide #${curSlideIdx + 1} diatur ke ${formatMmSs(clamped, true)}.`);
   }
 
   function handleNudgeSlideAudioStart(deltaSec) {

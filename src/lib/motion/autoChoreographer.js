@@ -803,6 +803,9 @@ export function applyStylePackToSlide(slide, packId, options = {}) {
     },
     phrases: nextPhrases,
     audioStartSec: slide.audioStartSec,
+    ...(typeof slide.audioStartManual === "boolean"
+      ? { audioStartManual: slide.audioStartManual }
+      : {}),
     ...(typeof slide.whisperMatched === "boolean"
       ? { whisperMatched: slide.whisperMatched }
       : {}),

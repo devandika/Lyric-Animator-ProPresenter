@@ -1680,4 +1680,64 @@ describe("Motion Lyric Studio — Preserve Edits on Mode Switch & ProPresenter R
     // src p0 had relative push ratio (2.0 - 0.5) / 2.0 = 0.75
     expect(aligned.phrases[0].pushUpAtSec).toBeCloseTo(p0Start + p0Dur * 0.75, 1);
   });
+
+  it("never auto-realigns slides marked audioStartManual, preserves the flag in normalizeSongProject, and clears it on explicit Whisper align", () => {
+    const manualSlide = {
+      slideId: "s-manual",
+      groupName: "Verse 1",
+      text: "Satu dua\nTiga empat",
+      audioStartSec: 5.0,
+      audioStartManual: true,
+      totalDurationSec: 7.2,
+      phrases: [
+        {
+          id: "p1",
+          text: "Satu dua",
+          startTime: 0.9,
+          duration: 2.1,
+          words: [
+            { text: "Satu", startTime: 0.9, duration: 0.5 },
+            { text: "dua", startTime: 1.5, duration: 0.5 }
+          ]
+        },
+        {
+          id: "p2",
+          text: "Tiga empat",
+          startTime: 3.4,
+          duration: 2.3,
+          words: [
+            { text: "Tiga", startTime: 3.4, duration: 0.5 },
+            { text: "empat", startTime: 4.0, duration: 0.5 }
+          ]
+        }
+      ]
+    };
+
+    const whisperWords = [
+      { word: "satu", start: 12.0, end: 12.5 },
+      { word: "dua", start: 12.5, end: 13.0 },
+      { word: "tiga", start: 13.4, end: 13.9 },
+      { word: "empat", start: 13.9, end: 14.5 }
+    ];
+
+    // 1. Auto-realign refuses to touch a manually calibrated slide
+    const skipped = realignSingleSlideAfterTime(manualSlide, whisperWords, 10.0, 80, null, 10.0);
+    expect(skipped).toBe(manualSlide);
+    expect(skipped.audioStartSec).toBe(5.0);
+    expect(skipped.totalDurationSec).toBe(7.2);
+    expect(skipped.phrases[0].startTime).toBe(0.9);
+
+    // 2. normalizeSongProject persists audioStartManual
+    const norm = normalizeSongProject({
+      songId: "manual-flag-test",
+      title: "Manual Test",
+      slides: [manualSlide]
+    });
+    expect(norm.slides[0].audioStartManual).toBe(true);
+
+    // 3. Explicit alignWhisperToSlides clears audioStartManual so future non-manual rules apply again
+    const reanalyzed = alignWhisperToSlides([manualSlide], whisperWords, 80)[0];
+    expect(reanalyzed.audioStartManual).toBe(false);
+    expect(reanalyzed.whisperMatched).toBe(true);
+  });
 });

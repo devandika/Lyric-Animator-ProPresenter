@@ -27,6 +27,7 @@ function normalizeSlideSpec(slide, idx = 0) {
     ...(Number.isFinite(Number(s.audioStartSec))
       ? { audioStartSec: Math.max(0, Number(s.audioStartSec)) }
       : {}),
+    ...(typeof s.audioStartManual === "boolean" ? { audioStartManual: s.audioStartManual } : {}),
     ...(typeof s.whisperMatched === "boolean" ? { whisperMatched: s.whisperMatched } : {}),
     typography: {
       fontFamily: "Montserrat",
