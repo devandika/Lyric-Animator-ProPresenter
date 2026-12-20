@@ -84,6 +84,7 @@ class RemoteControlServer {
     this.currentRemoteState = {
       config: null,
       countdownRuntime: null,
+      motionLyricEnabled: false,
       slideSummary: {
         text: "",
         group: "",
@@ -243,6 +244,10 @@ class RemoteControlServer {
 
     if (partialState.countdownRuntime !== undefined) {
       this.currentRemoteState.countdownRuntime = partialState.countdownRuntime;
+    }
+
+    if (typeof partialState.motionLyricEnabled === "boolean") {
+      this.currentRemoteState.motionLyricEnabled = partialState.motionLyricEnabled;
     }
 
     if (partialState.slideSummary) {

@@ -1555,6 +1555,8 @@ export function ProPresenterLiveApp() {
             handleToggleCountdownOverlay();
           } else if (action === "toggle-ticker") {
             handleToggleTickerOverlay();
+          } else if (action === "toggle-motion") {
+            toggleMotionLyricEnabled();
           }
         })
       );
@@ -1573,7 +1575,8 @@ export function ProPresenterLiveApp() {
     handlePauseCountdown,
     handleResetCountdown,
     handleToggleCountdownOverlay,
-    handleToggleTickerOverlay
+    handleToggleTickerOverlay,
+    toggleMotionLyricEnabled
   ]);
 
   // Sync state to remote smartphone clients
@@ -1583,6 +1586,7 @@ export function ProPresenterLiveApp() {
     window.electronAPI.syncRemoteState({
       config,
       countdownRuntime,
+      motionLyricEnabled: Boolean(motionLyricEnabled),
       slideSummary: {
         text: currentSlideText,
         hasMedia: hasSlideMedia,
@@ -1594,6 +1598,7 @@ export function ProPresenterLiveApp() {
   }, [
     config,
     countdownRuntime,
+    motionLyricEnabled,
     currentSlideText,
     hasSlideMedia,
     proMeta.currSlideGroup,

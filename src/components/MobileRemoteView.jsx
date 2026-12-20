@@ -165,6 +165,8 @@ export function MobileRemoteView() {
     isFinished: false
   });
 
+  const [motionLyricEnabled, setMotionLyricEnabled] = useState(false);
+
   const [slideSummary, setSlideSummary] = useState({
     text: "",
     group: "",
@@ -246,6 +248,9 @@ export function MobileRemoteView() {
                   payload.countdownRuntime.remainingSeconds ?? prev.remainingSeconds
                 )
               }));
+            }
+            if (typeof payload.motionLyricEnabled === "boolean") {
+              setMotionLyricEnabled(payload.motionLyricEnabled);
             }
             if (payload.slideSummary) {
               setSlideSummary(payload.slideSummary);
@@ -500,6 +505,11 @@ export function MobileRemoteView() {
   };
 
   // Animation & Text Effect Handlers
+  const toggleMotionLyric = () => {
+    setMotionLyricEnabled((prev) => !prev);
+    triggerAction("toggle-motion");
+  };
+
   const toggleAnimation = () => {
     sendConfigChange({ animationEnabled: !config.animationEnabled });
   };
@@ -633,6 +643,9 @@ export function MobileRemoteView() {
           onClick={() => setActiveTab("lyrics")}
         >
           <span>🎨 Animasi &amp; Lirik</span>
+          {motionLyricEnabled && (
+            <span className="mobile-tab-dot" title="Motion Lyric Aktif" />
+          )}
         </button>
       </nav>
 
@@ -1180,6 +1193,37 @@ export function MobileRemoteView() {
             ========================================================= */}
         {activeTab === "lyrics" && (
           <>
+            {/* CARD 0: MOTION LYRIC ON / OFF */}
+            <section className="mobile-card">
+              <div className="mobile-card-header">
+                <span className="mobile-card-title">🎬 Motion Lyric</span>
+                <span className="mobile-value-badge">
+                  {motionLyricEnabled ? "ON" : "OFF"}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                className={`mobile-big-toggle ${
+                  motionLyricEnabled ? "on" : "off"
+                }`}
+                onClick={toggleMotionLyric}
+                aria-pressed={Boolean(motionLyricEnabled)}
+              >
+                <span className="toggle-indicator-dot" />
+                <span className="toggle-label-main">
+                  {motionLyricEnabled
+                    ? "🎬 MOTION ON"
+                    : "⚪ MOTION OFF"}
+                </span>
+                <span className="toggle-hint-sub">
+                  {motionLyricEnabled
+                    ? "Sentuh untuk matikan Motion Lyric"
+                    : "Sentuh untuk aktifkan Motion Lyric"}
+                </span>
+              </button>
+            </section>
+
             {/* CARD 1: ANIMASI TEKS */}
             <section className="mobile-card">
               <div className="mobile-card-header">
