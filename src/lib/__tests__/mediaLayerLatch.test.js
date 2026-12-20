@@ -127,4 +127,95 @@ describe("mediaLayerLatch (Slide-included Background Video Persistence)", () => 
     });
     expect(afterNewPlaylistClick?.url).toBe(newResolved.fileUrl);
   });
+
+  it("keeps active live-alpha stream URL when background transcode upgrades to cached .webm for the same cue and sourceFilePath", () => {
+    const latch = createMediaLatchState();
+    const sourceFilePath = "C:/ProPresenter/Media/Assets/AlphaIntro.mov";
+    const liveStreamCue = {
+      uuid: "cue-alpha-1",
+      name: "AlphaIntro.mov",
+      sourceFilePath,
+      filePath: sourceFilePath,
+      fileUrl: "http://127.0.0.1:51234/live-alpha?file=AlphaIntro.mov&h=abc",
+      mediaType: "video",
+      transition: null
+    };
+    const cachedWebmCue = {
+      uuid: "cue-alpha-1",
+      name: "AlphaIntro.mov",
+      sourceFilePath,
+      filePath: sourceFilePath,
+      fileUrl: "file:///C:/Users/Test/AppData/Local/ProPresenterLyricAnimator/video_cache/abc.webm",
+      mediaType: "video",
+      transition: null
+    };
+
+    const initial = reconcileActiveBackgroundMedia(latch, {
+      showMediaLayer: true,
+      cueMedia: liveStreamCue,
+      cueIdentity: "Song.pro::cue-1"
+    });
+    expect(initial?.url).toBe(liveStreamCue.fileUrl);
+    expect(initial?.sourceFilePath).toBe(sourceFilePath);
+
+    // Poll runs 1.6s later after ffmpeg finishes caching .webm -> MUST NOT swap URL mid-playback
+    const afterCacheReady = reconcileActiveBackgroundMedia(latch, {
+      showMediaLayer: true,
+      cueMedia: cachedWebmCue,
+      cueIdentity: "Song.pro::cue-1"
+    });
+    expect(afterCacheReady?.url).toBe(liveStreamCue.fileUrl);
+    expect(afterCacheReady?.sourceFilePath).toBe(sourceFilePath);
+
+    // Matching playlist entry arriving with the cached URL must NOT hijack/restart the latched cue
+    const afterPlaylistUpdate = reconcileActiveBackgroundMedia(latch, {
+      showMediaLayer: true,
+      activeMediaItem: { uuid: "pl-alpha-1", name: "AlphaIntro.mov" },
+      resolvedPlaylistMedia: cachedWebmCue,
+      cueMedia: cachedWebmCue,
+      cueIdentity: "Song.pro::cue-1"
+    });
+    expect(afterPlaylistUpdate?.url).toBe(liveStreamCue.fileUrl);
+
+    // Next time media is cleared and re-triggered, it uses the fast cached .webm URL
+    reconcileActiveBackgroundMedia(latch, { showMediaLayer: false });
+    const retriggered = reconcileActiveBackgroundMedia(latch, {
+      showMediaLayer: true,
+      cueMedia: cachedWebmCue,
+      cueIdentity: "Song.pro::cue-1"
+    });
+    expect(retriggered?.url).toBe(cachedWebmCue.fileUrl);
+  });
+
+  it("uses upgraded cached URL when switching to a different cue with the same sourceFilePath", () => {
+    const latch = createMediaLatchState();
+    const sourceFilePath = "C:/ProPresenter/Media/Assets/AlphaIntro.mov";
+    const liveStreamCue = {
+      uuid: "cue-alpha-1",
+      name: "AlphaIntro.mov",
+      sourceFilePath,
+      fileUrl: "http://127.0.0.1:51234/live-alpha?file=AlphaIntro.mov&h=abc",
+      mediaType: "video"
+    };
+    const cachedWebmCue = {
+      uuid: "cue-alpha-2",
+      name: "AlphaIntro.mov",
+      sourceFilePath,
+      fileUrl: "file:///C:/cache/abc.webm",
+      mediaType: "video"
+    };
+
+    reconcileActiveBackgroundMedia(latch, {
+      showMediaLayer: true,
+      cueMedia: liveStreamCue,
+      cueIdentity: "Song.pro::cue-1"
+    });
+
+    const onCue2 = reconcileActiveBackgroundMedia(latch, {
+      showMediaLayer: true,
+      cueMedia: cachedWebmCue,
+      cueIdentity: "Song.pro::cue-2"
+    });
+    expect(onCue2?.url).toBe(cachedWebmCue.fileUrl);
+  });
 });

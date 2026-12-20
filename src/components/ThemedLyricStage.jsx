@@ -823,7 +823,7 @@ export function SlideBackdropFadeItem({ item, onExited }) {
       <ProPresenterShapeLayer
         element={item.element}
         visible={true}
-        triggerKey={item.triggerKey}
+        triggerKey={item.playToken ? `${item.triggerKey}#${item.playToken}` : item.triggerKey}
         animationEnabled={item.animationEnabled}
         slideTransition={item.transition}
       />
@@ -856,11 +856,13 @@ export function SlideBackdropStack({
       for (const existing of prev) {
         if (nextMap.has(existing.key)) {
           seenKeys.add(existing.key);
+          const reentered = existing.phase === "exiting";
           nextList.push({
             ...existing,
             element: nextMap.get(existing.key),
             phase: "active",
             wasPresent: true,
+            playToken: reentered ? (existing.playToken || 0) + 1 : existing.playToken || 0,
             triggerKey,
             animationEnabled,
             transition: slideTransition
@@ -883,6 +885,7 @@ export function SlideBackdropStack({
             element: el,
             phase: "active",
             wasPresent: false,
+            playToken: 0,
             triggerKey,
             animationEnabled,
             transition: slideTransition
@@ -951,6 +954,9 @@ export function ProPresenterShapeLayer({
   const sourceIdentity = fill?.sourceFilePath || fill?.fileUrl || "";
   const [activeVideoSrc, setActiveVideoSrc] = useState(fill?.fileUrl || "");
   const prevSourceIdentityRef = useRef(sourceIdentity);
+  const fadeDurationSecRef = useRef(Number(slideTransition?.durationSeconds) || 0.5);
+  fadeDurationSecRef.current = Number(slideTransition?.durationSeconds) || 0.5;
+  const lastPlayTriggerRef = useRef({ triggerKey, sourceIdentity, visible });
 
   if (prevSourceIdentityRef.current !== sourceIdentity) {
     prevSourceIdentityRef.current = sourceIdentity;
@@ -959,49 +965,63 @@ export function ProPresenterShapeLayer({
     setActiveVideoSrc(fill.fileUrl);
   }
 
-  // Release hardware video decoder ONLY when unmounting or switching video URL (never mid-fade-out)
+  // Release hardware video decoder ONLY when the video element actually detaches
+  // (microtask + isConnected guard prevents React StrictMode from stripping `src`).
   useEffect(() => {
     setVideoLoadError(false);
     setEndedCleared(false);
     if (!isMediaVideo) return undefined;
     const vid = videoRef.current;
     return () => {
-      if (vid) {
-        try {
-          vid.pause();
-          vid.removeAttribute("src");
-          vid.load();
-        } catch (_) {}
-      }
+      if (!vid) return;
+      queueMicrotask(() => {
+        if (!vid.isConnected) {
+          try {
+            vid.pause();
+            vid.removeAttribute("src");
+            vid.load();
+          } catch (_) {}
+        }
+      });
     };
   }, [isMediaVideo, activeVideoSrc]);
 
-  // Start/restart playback when slide becomes visible or cue changes; pause after fade-out completes
+  // Start/restart playback only on genuine cue change, source switch, or re-showing after hide;
+  // pause after fade-out completes.
   useEffect(() => {
     if (!isMediaVideo) return undefined;
     const vid = videoRef.current;
     if (!vid) return undefined;
 
     if (visible) {
+      const prev = lastPlayTriggerRef.current;
+      const shouldRestart =
+        prev.visible === false ||
+        prev.triggerKey !== triggerKey ||
+        prev.sourceIdentity !== sourceIdentity;
+      lastPlayTriggerRef.current = { triggerKey, sourceIdentity, visible: true };
       setEndedCleared(false);
       try {
-        if (vid.readyState >= 1 && !fill?.loop) {
+        if (shouldRestart && vid.readyState >= 1 && !fill?.loop) {
           vid.currentTime = 0;
         }
-        const p = vid.play();
-        if (p && typeof p.catch === "function") p.catch(() => {});
+        if (vid.paused) {
+          const p = vid.play();
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        }
       } catch (_) {}
       return undefined;
     }
 
-    const fadeMs = Math.max(80, Math.round((Number(slideTransition?.durationSeconds) || 0.5) * 1000) + 60);
+    lastPlayTriggerRef.current = { triggerKey, sourceIdentity, visible: false };
+    const fadeMs = Math.max(80, Math.round(fadeDurationSecRef.current * 1000) + 60);
     const pauseTimer = setTimeout(() => {
       try {
         if (vid && !vid.paused) vid.pause();
       } catch (_) {}
     }, fadeMs);
     return () => clearTimeout(pauseTimer);
-  }, [isMediaVideo, activeVideoSrc, fill?.loop, visible, triggerKey, slideTransition?.durationSeconds]);
+  }, [isMediaVideo, activeVideoSrc, fill?.loop, visible, triggerKey, sourceIdentity]);
 
   const effectiveVisible = visible && !endedCleared && !videoLoadError;
 
@@ -1655,7 +1675,7 @@ export function ThemedLyricStage({
         <SlideBackdropStack
           elements={combinedBackdropElements}
           visible={hasVisibleSlide}
-          triggerKey={activeThemeForRender?.versionKey || ""}
+          triggerKey={activeThemeForRender?.cueUuid || activeThemeForRender?.versionKey || ""}
           animationEnabled={animationEnabled}
           slideTransition={effectiveSlideTransition}
         />

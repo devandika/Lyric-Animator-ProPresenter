@@ -25,6 +25,10 @@ export function resetMediaLatchState(state) {
   state.playlistKeyAtCueLatch = "";
 }
 
+function getMediaSourceIdentity(entry) {
+  return String(entry?.sourceFilePath || entry?.filePath || entry?.fileUrl || "").trim();
+}
+
 export function reconcileActiveBackgroundMedia(
   state,
   {
@@ -46,17 +50,17 @@ export function reconcileActiveBackgroundMedia(
   const playlistKey = normUuid || normName ? `${normUuid}::${normName}` : "";
 
   const incomingCueMedia = cueMedia?.fileUrl ? cueMedia : null;
-  const cueSig = incomingCueMedia
-    ? `${cueIdentity || ""}::${incomingCueMedia.fileUrl}`
-    : "";
+  const cueSourceId = incomingCueMedia ? getMediaSourceIdentity(incomingCueMedia) : "";
+  const cueSig = incomingCueMedia ? `${cueIdentity || ""}::${cueSourceId}` : "";
 
   if (incomingCueMedia) {
     // A slide cue carrying an embedded background media action is active
-    if (
-      cueSig !== state.lastCueSignature ||
-      state.activeSource !== "cue" && cueSig !== state.lastCueSignature ||
-      !state.latchedCueMedia && state.activeSource !== "playlist"
-    ) {
+    const sameCueAlreadyLatched =
+      state.activeSource === "cue" &&
+      Boolean(state.latchedCueMedia?.fileUrl) &&
+      cueSig === state.lastCueSignature;
+
+    if (!sameCueAlreadyLatched && (cueSig !== state.lastCueSignature || (!state.latchedCueMedia && state.activeSource !== "playlist"))) {
       state.activeSource = "cue";
       state.latchedCueMedia = incomingCueMedia;
       state.lastCueSignature = cueSig;
@@ -77,9 +81,12 @@ export function reconcileActiveBackgroundMedia(
     resolvedPlaylistMedia?.fileUrl
   ) {
     const latchedUrl = state.latchedCueMedia?.fileUrl || "";
+    const latchedSourceId = getMediaSourceIdentity(state.latchedCueMedia).toLowerCase();
+    const playlistSourceId = getMediaSourceIdentity(resolvedPlaylistMedia).toLowerCase();
     const latchedName = String(state.latchedCueMedia?.name || "").trim().toLowerCase();
     const isSameUnderlyingMedia =
       resolvedPlaylistMedia.fileUrl === latchedUrl ||
+      (latchedSourceId && playlistSourceId && latchedSourceId === playlistSourceId) ||
       (normName && latchedName && normName === latchedName);
 
     if (!isSameUnderlyingMedia) {
@@ -91,8 +98,10 @@ export function reconcileActiveBackgroundMedia(
   }
 
   if (state.activeSource === "cue" && state.latchedCueMedia?.fileUrl) {
+    const sourceFilePath = state.latchedCueMedia.sourceFilePath || state.latchedCueMedia.filePath || "";
     return {
       url: state.latchedCueMedia.fileUrl,
+      ...(sourceFilePath ? { sourceFilePath } : {}),
       thumbUrl: "",
       mediaType: state.latchedCueMedia.mediaType || "video",
       name: state.latchedCueMedia.name || "Media",
@@ -103,8 +112,10 @@ export function reconcileActiveBackgroundMedia(
   if (playlistKey) {
     if (resolvedPlaylistMedia?.fileUrl) {
       state.activeSource = "playlist";
+      const sourceFilePath = resolvedPlaylistMedia.sourceFilePath || resolvedPlaylistMedia.filePath || "";
       return {
         url: resolvedPlaylistMedia.fileUrl,
+        ...(sourceFilePath ? { sourceFilePath } : {}),
         thumbUrl,
         mediaType: resolvedPlaylistMedia.mediaType,
         name: resolvedPlaylistMedia.name || activeMediaItem?.name || "Media",

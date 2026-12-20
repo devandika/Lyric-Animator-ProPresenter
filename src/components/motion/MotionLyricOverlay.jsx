@@ -147,14 +147,15 @@ function MotionClipLayer({ clip, isExiting, onPlaybackError }) {
     const el = videoRef.current;
     if (!el || !useVideo || !clip?.webmUrl) return;
     try {
-      el.currentTime = 0;
-      const playPromise = el.play();
-      if (playPromise && typeof playPromise.catch === "function") {
-        playPromise.catch((err) => {
-          if (err && err.name !== "AbortError") {
-            onPlaybackErrorRef.current?.(clip.webmUrl);
-          }
-        });
+      if (el.paused) {
+        const playPromise = el.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch((err) => {
+            if (err && err.name !== "AbortError") {
+              onPlaybackErrorRef.current?.(clip.webmUrl);
+            }
+          });
+        }
       }
     } catch (_) {
       onPlaybackErrorRef.current?.(clip.webmUrl);
@@ -166,7 +167,6 @@ function MotionClipLayer({ clip, isExiting, onPlaybackError }) {
       <video
         ref={videoRef}
         src={clip.webmUrl}
-        autoPlay
         muted
         playsInline
         preload="auto"

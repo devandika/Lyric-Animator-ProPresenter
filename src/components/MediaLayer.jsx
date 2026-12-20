@@ -13,7 +13,8 @@ const COLD_READY_TIMEOUT_MS = 260;
 
 function getMediaKey(media) {
   if (!media || !media.url) return "";
-  return `${media.url}::${media.mediaType || "video"}`;
+  const identity = media.sourceFilePath || media.url;
+  return `${identity}::${media.mediaType || "video"}`;
 }
 
 function getSlotWillChange(transition) {

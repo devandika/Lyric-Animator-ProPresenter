@@ -247,6 +247,7 @@ function ensureLiveStreamServer() {
         res.writeHead(200, {
           "Content-Type": "video/webm",
           "Cache-Control": "no-store",
+          "Accept-Ranges": "none",
           Connection: "keep-alive"
         });
 

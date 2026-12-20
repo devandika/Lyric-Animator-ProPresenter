@@ -1275,7 +1275,7 @@ export function ProPresenterLiveApp() {
 
       if (cancelled) return;
 
-      const cueIdentity = `${themeInfo?.resolvedPresentationPath || proMeta.presentationPath || ""}::${proMeta.cueUuid || themeInfo?.versionKey || ""}`;
+      const cueIdentity = `${themeInfo?.resolvedPresentationPath || proMeta.presentationPath || ""}::${proMeta.cueUuid || themeInfo?.cueUuid || themeInfo?.versionKey || ""}`;
       const nextMedia = reconcileActiveBackgroundMedia(mediaLatchRef.current, {
         showMediaLayer,
         activeMediaItem: proMeta.activeMediaItem,

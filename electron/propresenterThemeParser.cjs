@@ -1905,6 +1905,7 @@ function decodeMediaAction(actionBuf, searchDirs) {
   return {
     uuid,
     name: path.basename(found),
+    sourceFilePath: found,
     filePath: found,
     fileUrl,
     mediaType,
@@ -2701,6 +2702,7 @@ function resolveSlideTheme({
         source: "look-theme",
         themeName: themeMatch.themeName,
         slideName: sanitizeDisplaySlideName(themeMatch.slideName),
+        cueUuid: normalizeUuid(cueUuid),
         versionKey,
         layoutVisualKey,
         layout: refreshedThemeLayout,
@@ -2727,6 +2729,7 @@ function resolveSlideTheme({
         ? matchedTheme.slideName
         : sanitizeDisplaySlideName(cueData.name),
       matchedByLayout: Boolean(matchedTheme),
+      cueUuid: normalizeUuid(cueUuid),
       versionKey: `cue:${cueUuid}:${cueData.mtimeMs}:${mediaKey}`,
       layoutVisualKey,
       layout: refreshedCueLayout,
