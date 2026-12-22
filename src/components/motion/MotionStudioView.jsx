@@ -10,6 +10,7 @@ import {
   IDLE_TYPES,
   computeTextHash,
   computeSlideSpecHash,
+  isSlidePendingWebmSave,
   formatSlideMovFileBaseName,
   findMatchingVersePositionSlides,
   applySlideSettingsToTarget
@@ -403,6 +404,13 @@ export function MotionStudioView({ onBack = null } = {}) {
   const [movCodec, setMovCodec] = useState("prores_4444"); // "prores_4444" | "qtrle"
   const [renderBusy, setRenderBusy] = useState(false);
   const [renderProgress, setRenderProgress] = useState(null);
+  const [bgQueueStatus, setBgQueueStatus] = useState({
+    active: null,
+    queuedCount: 0,
+    completedCount: 0,
+    batchTotal: 0,
+    busy: false
+  });
   const [toastMsg, setToastMsg] = useState("");
   const [isDraggingAudio, setIsDraggingAudio] = useState(false);
   const [favorites, setFavorites] = useState(() => loadMotionFavorites());
@@ -736,6 +744,66 @@ export function MotionStudioView({ onBack = null } = {}) {
         }
       });
     }
+    let unsubRenderQueue = null;
+    if (api?.getRenderQueueStatus) {
+      api.getRenderQueueStatus().then((st) => {
+        if (st) {
+          setBgQueueStatus({
+            active: st.active || null,
+            queuedCount: Number(st.queuedCount) || 0,
+            completedCount: Number(st.completedCount) || 0,
+            batchTotal: Number(st.batchTotal) || 0,
+            busy: Boolean(st.busy)
+          });
+        }
+      }).catch(() => {});
+    }
+    if (api?.onRenderQueueUpdated) {
+      unsubRenderQueue = api.onRenderQueueUpdated((ev) => {
+        if (!ev) return;
+        setBgQueueStatus({
+          active: ev.active || null,
+          queuedCount: Number(ev.queuedCount) || 0,
+          completedCount: Number(ev.completedCount) || 0,
+          batchTotal: Number(ev.batchTotal) || 0,
+          busy: Boolean(ev.busy)
+        });
+        if (ev.type === "job-finished" && ev.songId && ev.slideId && ev.renderState) {
+          setSongs((prev) =>
+            prev.map((song) => {
+              if (song.songId !== ev.songId) return song;
+              return {
+                ...song,
+                slides: song.slides.map((s) => {
+                  if (s.slideId !== ev.slideId) return s;
+                  const hashMatches =
+                    !ev.renderState.renderedSpecHash ||
+                    computeSlideSpecHash(s) === ev.renderState.renderedSpecHash;
+                  return {
+                    ...s,
+                    renderState: hashMatches
+                      ? ev.renderState
+                      : { ...ev.renderState, status: "stale" }
+                  };
+                })
+              };
+            })
+          );
+          if (ev.queueFinished) {
+            if (ev.renderMov) {
+              const outHint = ev.movPath
+                ? ev.movPath.replace(/[\\/][^\\/]+$/, "")
+                : `Lagu/${ev.songTitle || ""}`;
+              notify(`✅ Render background (.MOV Alpha) selesai ke ${outHint}!`);
+            } else {
+              notify("✅ Simpan Lagu di latar belakang selesai! Semua file cache live (.webm) siap.");
+            }
+          }
+        } else if (ev.type === "job-error") {
+          notify(ev.error || "Render background gagal.", "error");
+        }
+      });
+    }
 
     const flushPendingSave = () => {
       if (saveTimerRef.current) {
@@ -753,6 +821,7 @@ export function MotionStudioView({ onBack = null } = {}) {
     return () => {
       if (typeof unsubWhisperDl === "function") unsubWhisperDl();
       if (typeof unsubWhisperAnalyze === "function") unsubWhisperAnalyze();
+      if (typeof unsubRenderQueue === "function") unsubRenderQueue();
       try { audioRef.current?.pause?.(); } catch (_) { }
       window.removeEventListener("beforeunload", flushPendingSave);
       flushPendingSave();
@@ -776,6 +845,11 @@ export function MotionStudioView({ onBack = null } = {}) {
   const activeSong = useMemo(
     () => songs.find((s) => s.songId === activeSongId) || null,
     [songs, activeSongId]
+  );
+
+  const pendingSaveCount = useMemo(
+    () => (activeSong?.slides || []).filter((s) => isSlidePendingWebmSave(s)).length,
+    [activeSong?.slides]
   );
 
   const activeSlide = activeSong?.slides?.[activeSlideIdx] || null;
@@ -2346,20 +2420,69 @@ export function MotionStudioView({ onBack = null } = {}) {
     }
   }
 
-  async function handleRenderSlides({ onlyCurrent = false, includeMov = true } = {}) {
+  async function handleRenderSlides({ onlyCurrent = false, includeMov = true, onlyPending = false } = {}) {
     if (!activeSong || renderBusy) return;
     const targetSongId = activeSong.songId;
     const targetSongTitle = activeSong.title;
 
     const indices = onlyCurrent
       ? [activeSlideIdx]
+      : onlyPending
+      ? activeSong.slides
+          .map((slide, idx) => (isSlidePendingWebmSave(slide) ? idx : -1))
+          .filter((idx) => idx >= 0)
       : activeSong.slides.map((_, idx) => idx);
+
+    const skippedCount = onlyPending ? activeSong.slides.length - indices.length : 0;
+
+    if (onlyPending && indices.length === 0) {
+      if (hasUnsavedChanges) {
+        await persistSong(activeSong, { immediate: true });
+        setHasUnsavedChanges(false);
+      }
+      notify("Semua slide sudah tersimpan (0 perlu di-render ulang).");
+      return;
+    }
+
+    // Preferred path: non-blocking background render queue inside hidden worker BrowserWindow
+    if (api?.enqueueRenderJobs) {
+      await persistSong(activeSong, { immediate: true });
+      setHasUnsavedChanges(false);
+      const jobs = indices.map((idx) => {
+        const slide = activeSong.slides[idx];
+        return {
+          songId: targetSongId,
+          songTitle: targetSongTitle,
+          slideId: slide.slideId,
+          slideSpec: slide,
+          movFileBaseName: formatSlideMovFileBaseName(slide, activeSong.slides, idx),
+          previousMovPath: slide.renderState?.movPath || "",
+          specHash: computeSlideSpecHash(slide),
+          width: 1920,
+          height: 1080,
+          fps: slide.fps || 30,
+          renderWebm: true,
+          renderMov: includeMov,
+          movCodec
+        };
+      });
+      await api.enqueueRenderJobs(jobs);
+      notify(
+        includeMov
+          ? `⏳ ${jobs.length} slide (.MOV) masuk antrian render background — tetap bisa edit lagu lain!`
+          : `⏳ Menyimpan ${jobs.length} slide di background` +
+            (skippedCount > 0 ? ` (${skippedCount} sudah up-to-date)` : "") +
+            ` — tetap bisa edit lagu lain!`
+      );
+      return;
+    }
 
     setRenderBusy(true);
     const ac = new AbortController();
     renderAbortRef.current = ac;
 
     let updatedSlides = [...activeSong.slides];
+    const renderedIndices = new Set();
     let renderedCount = 0;
     let cleanedCount = 0;
     let lastMovPath = "";
@@ -2406,6 +2529,7 @@ export function MotionStudioView({ onBack = null } = {}) {
         }
 
         renderedCount++;
+        renderedIndices.add(idx);
         cleanedCount += res.cleanedOldFiles || 0;
         if (res.movPath) lastMovPath = res.movPath;
         const finishedRenderState = {
@@ -2421,15 +2545,25 @@ export function MotionStudioView({ onBack = null } = {}) {
           renderState: finishedRenderState
         };
         // Immediately reflect WEBM / MOV badge in the left Slide list as each slide finishes
+        // (guard against user editing this exact slide while it was rendering)
         setSongs((prev) =>
           prev.map((song) =>
             song.songId !== targetSongId
               ? song
               : {
                   ...song,
-                  slides: song.slides.map((s, sIdx) =>
-                    sIdx === idx ? { ...s, renderState: finishedRenderState } : s
-                  )
+                  slides: song.slides.map((s, sIdx) => {
+                    if (sIdx !== idx) return s;
+                    const stillMatches =
+                      !finishedRenderState.renderedSpecHash ||
+                      computeSlideSpecHash(s) === finishedRenderState.renderedSpecHash;
+                    return {
+                      ...s,
+                      renderState: stillMatches
+                        ? finishedRenderState
+                        : { ...finishedRenderState, status: "stale" }
+                    };
+                  })
                 }
           )
         );
@@ -2438,17 +2572,26 @@ export function MotionStudioView({ onBack = null } = {}) {
       // Only persist if the song still exists (do not resurrect deleted songs!)
       const latestSong = songsRef.current.find((s) => s.songId === targetSongId);
       if (latestSong && renderedCount > 0) {
-        const mergedSlides = latestSong.slides.map((s, idx) =>
-          updatedSlides[idx]?.renderState?.status === "rendered"
-            ? { ...s, renderState: updatedSlides[idx].renderState }
-            : s
-        );
+        const mergedSlides = latestSong.slides.map((s, idx) => {
+          if (!renderedIndices.has(idx)) return s;
+          const finished = updatedSlides[idx]?.renderState;
+          if (!finished) return s;
+          const stillMatches =
+            !finished.renderedSpecHash ||
+            computeSlideSpecHash(s) === finished.renderedSpecHash;
+          return {
+            ...s,
+            renderState: stillMatches ? finished : { ...finished, status: "stale" }
+          };
+        });
         await persistSong({ ...latestSong, slides: mergedSlides }, { immediate: true });
       }
       if (renderedCount > 0) {
         if (!includeMov) {
           notify(
-            `✅ Simpan Lagu selesai! ${renderedCount} slide tersimpan di cache live (.webm) & siap tampil mulus di layar jemaat.`
+            `✅ Simpan Lagu selesai! ${renderedCount} slide diperbarui` +
+            (skippedCount > 0 ? ` (${skippedCount} slide sudah up-to-date)` : "") +
+            ` di cache live (.webm).`
           );
         } else {
           const outHint = lastMovPath ? lastMovPath.replace(/[\\/][^\\/]+$/, "") : `Lagu/${targetSongTitle}`;
@@ -3188,28 +3331,30 @@ export function MotionStudioView({ onBack = null } = {}) {
               <span className="ms-toolbar-divider" aria-hidden="true" />
               <button
                 className="ms-btn ms-btn-sm ms-btn-primary"
-                onClick={() => handleRenderSlides({ onlyCurrent: false, includeMov: false })}
+                onClick={() => handleRenderSlides({ onlyCurrent: false, includeMov: false, onlyPending: true })}
                 disabled={renderBusy}
-                title="Simpan lagu ke cache live (.webm) agar pemutaran di layar jemaat ekstra enteng & tersimpan permanen"
+                title="Simpan slide yang perlu di-render ulang ke cache live (.webm) tanpa mengulang seluruh lagu"
               >
                 <span>Simpan Lagu</span>
-                {(() => {
-                  const staleCount = (activeSong?.slides || []).filter(
-                    (s) => (s.renderState?.status || "draft") === "stale"
-                  ).length;
-                  return staleCount > 0 ? (
-                    <span className="ms-save-pending-badge" aria-label={`${staleCount} slide perlu disimpan ulang`}>
-                      {staleCount}
-                    </span>
-                  ) : null;
-                })()}
+                {pendingSaveCount > 0 ? (
+                  <span className="ms-save-pending-badge" aria-label={`${pendingSaveCount} slide perlu disimpan ulang`}>
+                    {pendingSaveCount}
+                  </span>
+                ) : null}
               </button>
-              {renderBusy && (
+              {(bgQueueStatus.busy || renderBusy) && (
                 <button
                   className="ms-btn ms-btn-sm ms-btn-danger"
-                  onClick={() => renderAbortRef.current?.abort()}
+                  onClick={() => {
+                    if (bgQueueStatus.busy && api?.cancelRenderQueue) {
+                      api.cancelRenderQueue();
+                    } else {
+                      renderAbortRef.current?.abort();
+                    }
+                  }}
+                  title="Batalkan antrian render background"
                 >
-                  ✕ Batal
+                  ✕ Batal Render
                 </button>
               )}
             </>
@@ -3585,17 +3730,30 @@ export function MotionStudioView({ onBack = null } = {}) {
               {canvasGuide.active && canvasGuide.snapY && <div className="ms-snap-guide-y" />}
               </div>
             </div>
-            {renderProgress && (
-              <div style={{ width: "100%", maxWidth: 960, marginTop: 10 }}>
-                <div style={{ fontSize: 12, color: "var(--live-blue, #3b82f6)", display: "flex", justifyContent: "space-between" }}>
-                  <span>{renderProgress.label}</span>
-                  <span>{renderProgress.percent}%</span>
+            {(bgQueueStatus.busy || renderProgress) && (() => {
+              const bgActive = bgQueueStatus.active;
+              const isBg = Boolean(bgQueueStatus.busy);
+              const pct = isBg ? (bgActive?.percent ?? 0) : (renderProgress?.percent ?? 0);
+              const doneStep = isBg
+                ? Math.min(bgQueueStatus.batchTotal || 1, (bgQueueStatus.completedCount || 0) + 1)
+                : 0;
+              const label = isBg
+                ? bgActive
+                  ? `Background: ${bgActive.songTitle || "Lagu"} — ${bgActive.movFileBaseName}${bgActive.renderMov ? ".mov" : ""} (${doneStep}/${bgQueueStatus.batchTotal || doneStep}${bgQueueStatus.queuedCount > 0 ? `, +${bgQueueStatus.queuedCount} antre` : ""})`
+                  : `Menyiapkan render background (${bgQueueStatus.queuedCount} antre)...`
+                : renderProgress.label;
+              return (
+                <div style={{ width: "100%", maxWidth: 960, marginTop: 10 }}>
+                  <div style={{ fontSize: 12, color: "var(--live-blue, #3b82f6)", display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <span>{label}</span>
+                    <span>{pct}%</span>
+                  </div>
+                  <div className="ms-progress-bar">
+                    <div className="ms-progress-fill" style={{ width: `${pct}%` }} />
+                  </div>
                 </div>
-                <div className="ms-progress-bar">
-                  <div className="ms-progress-fill" style={{ width: `${renderProgress.percent}%` }} />
-                </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* Playback Transport Bar */}

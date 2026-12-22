@@ -9,6 +9,15 @@ const path = require("path");
 const { BrowserWindow } = require("electron");
 const { createMotionProjectStore, sanitizeWindowsName } = require("./motionProjectStore.cjs");
 const { createMotionRenderSessionManager } = require("./motionRenderer.cjs");
+const {
+  createRenderQueueState,
+  enqueueRenderJobs,
+  takeNextRenderJob,
+  completeActiveRenderJob,
+  cancelRenderJobs,
+  getQueueSnapshot,
+  applyRenderResultToSong
+} = require("./motionRenderQueue.cjs");
 const { getFontCatalog, installMissingBundledFontsToWindows } = require("./fontManager.cjs");
 const { createWhisperService } = require("./whisperService.cjs");
 
@@ -37,6 +46,101 @@ function registerMotionStudioIpc({ ipcMain, app, dialog, shell, getMainWindow, g
   const whisper = createWhisperService(motionRootDir);
 
   let studioWindow = null;
+  let renderWorkerWindow = null;
+  let workerReady = false;
+  let workerIdleTimer = null;
+  const renderQueueState = createRenderQueueState();
+  const WORKER_IDLE_CLOSE_MS = 20000;
+
+  function broadcastRenderQueueUpdate(extra = {}) {
+    const payload = {
+      ...getQueueSnapshot(renderQueueState),
+      ...extra
+    };
+    const targets = [studioWindow, getMainWindow?.()].filter((w) => w && !w.isDestroyed());
+    for (const win of targets) {
+      try {
+        win.webContents.send("motion-render-queue-updated", payload);
+      } catch (_) {}
+    }
+    return payload;
+  }
+
+  function clearWorkerIdleTimer() {
+    if (workerIdleTimer) {
+      clearTimeout(workerIdleTimer);
+      workerIdleTimer = null;
+    }
+  }
+
+  function scheduleWorkerIdleClose() {
+    clearWorkerIdleTimer();
+    workerIdleTimer = setTimeout(() => {
+      if (!renderQueueState.activeJob && renderQueueState.queue.length === 0) {
+        if (renderWorkerWindow && !renderWorkerWindow.isDestroyed()) {
+          try {
+            renderWorkerWindow.destroy();
+          } catch (_) {}
+        }
+        renderWorkerWindow = null;
+        workerReady = false;
+      }
+    }, WORKER_IDLE_CLOSE_MS);
+  }
+
+  function ensureRenderWorkerWindow() {
+    if (renderWorkerWindow && !renderWorkerWindow.isDestroyed()) {
+      return renderWorkerWindow;
+    }
+    workerReady = false;
+    renderWorkerWindow = new BrowserWindow({
+      width: 640,
+      height: 360,
+      show: false,
+      skipTaskbar: true,
+      focusable: false,
+      backgroundColor: "#000000",
+      webPreferences: {
+        preload: path.join(__dirname, "../preload.cjs"),
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: false,
+        backgroundThrottling: false
+      }
+    });
+    loadAppUrl(renderWorkerWindow, "mode=motion-render-worker");
+    renderWorkerWindow.on("closed", () => {
+      renderWorkerWindow = null;
+      workerReady = false;
+      if (renderQueueState.activeJob) {
+        renderQueueState.activeJob = null;
+        pumpRenderQueue();
+      }
+    });
+    return renderWorkerWindow;
+  }
+
+  function pumpRenderQueue() {
+    if (renderQueueState.activeJob) return;
+    if (renderQueueState.queue.length === 0) {
+      scheduleWorkerIdleClose();
+      return;
+    }
+    clearWorkerIdleTimer();
+    const win = ensureRenderWorkerWindow();
+    if (!workerReady || !win || win.isDestroyed()) return;
+
+    const job = takeNextRenderJob(renderQueueState);
+    if (!job) return;
+    broadcastRenderQueueUpdate({ type: "job-started" });
+    try {
+      win.webContents.send("motion-worker-job", job);
+    } catch (_) {
+      completeActiveRenderJob(renderQueueState, job.jobId);
+      broadcastRenderQueueUpdate({ type: "job-error", songId: job.songId, slideId: job.slideId });
+      pumpRenderQueue();
+    }
+  }
 
   // Purge legacy render folders & orphan cache on startup (no silent registry edits)
   setTimeout(() => {
@@ -114,8 +218,19 @@ function registerMotionStudioIpc({ ipcMain, app, dialog, shell, getMainWindow, g
     return saved;
   });
   ipcMain.handle("motion-delete-song", (_e, songId) => {
+    const cancelRes = cancelRenderJobs(renderQueueState, songId);
+    if (cancelRes.cancelActiveJobId && renderWorkerWindow && !renderWorkerWindow.isDestroyed()) {
+      try {
+        renderWorkerWindow.webContents.send("motion-worker-cancel-job", cancelRes.cancelActiveJobId);
+      } catch (_) {}
+      renderer.cancelAllSessions();
+    }
+    if (cancelRes.cancelActiveJobId || cancelRes.removedCount > 0) {
+      broadcastRenderQueueUpdate({ type: "queue-canceled" });
+    }
     const res = store.deleteSong(songId);
     broadcastLiveIndexUpdated();
+    pumpRenderQueue();
     return res;
   });
   ipcMain.handle("motion-get-live-index", () => store.buildLiveMotionIndex());
@@ -317,6 +432,94 @@ function registerMotionStudioIpc({ ipcMain, app, dialog, shell, getMainWindow, g
   });
   ipcMain.handle("motion-render-cancel", (_e, { sessionId }) => renderer.cancelSession(sessionId));
 
+  // Background Render Queue (Hidden Worker BrowserWindow)
+  ipcMain.handle("motion-enqueue-render-jobs", (_e, payload = {}) => {
+    const jobs = Array.isArray(payload?.jobs) ? payload.jobs : [];
+    const res = enqueueRenderJobs(renderQueueState, jobs);
+    broadcastRenderQueueUpdate({ type: "enqueued", added: res.added, replaced: res.replaced });
+    pumpRenderQueue();
+    return { ok: true, added: res.added, replaced: res.replaced, ...getQueueSnapshot(renderQueueState) };
+  });
+
+  ipcMain.handle("motion-get-render-queue-status", () => getQueueSnapshot(renderQueueState));
+
+  ipcMain.handle("motion-cancel-render-queue", (_e, payload = {}) => {
+    const songId = typeof payload === "string" ? payload : payload?.songId || "";
+    const cancelRes = cancelRenderJobs(renderQueueState, songId);
+    if (cancelRes.cancelActiveJobId && renderWorkerWindow && !renderWorkerWindow.isDestroyed()) {
+      try {
+        renderWorkerWindow.webContents.send("motion-worker-cancel-job", cancelRes.cancelActiveJobId);
+      } catch (_) {}
+      if (!songId) {
+        renderer.cancelAllSessions();
+      }
+    }
+    broadcastRenderQueueUpdate({ type: "queue-canceled" });
+    pumpRenderQueue();
+    return { ok: true, ...cancelRes, ...getQueueSnapshot(renderQueueState) };
+  });
+
+  ipcMain.on("motion-worker-ready", () => {
+    workerReady = true;
+    pumpRenderQueue();
+  });
+
+  ipcMain.on("motion-worker-progress", (_e, payload = {}) => {
+    if (renderQueueState.activeJob && renderQueueState.activeJob.jobId === payload.jobId) {
+      renderQueueState.activeJob.percent = Number(payload.percent) || 0;
+      renderQueueState.activeJob.frame = Number(payload.frame) || 0;
+      renderQueueState.activeJob.totalFrames = Number(payload.totalFrames) || 0;
+      broadcastRenderQueueUpdate({ type: "progress" });
+    }
+  });
+
+  ipcMain.on("motion-worker-complete", (_e, payload = {}) => {
+    const { jobId, result } = payload || {};
+    const job = completeActiveRenderJob(renderQueueState, jobId);
+    if (!job) {
+      pumpRenderQueue();
+      return;
+    }
+
+    if (result?.ok) {
+      const latestSong = store.getSong(job.songId);
+      const merged = applyRenderResultToSong(latestSong, job, result);
+      if (merged.updated && merged.song) {
+        store.saveSong(merged.song);
+        broadcastLiveIndexUpdated();
+      }
+      broadcastRenderQueueUpdate({
+        type: "job-finished",
+        songId: job.songId,
+        songTitle: job.songTitle || "",
+        slideId: job.slideId,
+        renderMov: Boolean(job.renderMov),
+        movPath: result.movPath || "",
+        cleanedOldFiles: result.cleanedOldFiles || 0,
+        renderState: merged.renderState,
+        queueFinished: !renderQueueState.activeJob && renderQueueState.queue.length === 0
+      });
+    } else if (!result?.canceled) {
+      broadcastRenderQueueUpdate({
+        type: "job-error",
+        songId: job.songId,
+        songTitle: job.songTitle || "",
+        slideId: job.slideId,
+        error: result?.error || "Render gagal.",
+        queueFinished: !renderQueueState.activeJob && renderQueueState.queue.length === 0
+      });
+    } else {
+      broadcastRenderQueueUpdate({
+        type: "job-canceled",
+        songId: job.songId,
+        slideId: job.slideId,
+        queueFinished: !renderQueueState.activeJob && renderQueueState.queue.length === 0
+      });
+    }
+
+    pumpRenderQueue();
+  });
+
   // Local Whisper + Audio BPM Analysis
   ipcMain.handle("motion-select-audio-file", async () => {
     const res = await dialog.showOpenDialog(studioWindow || getMainWindow?.() || undefined, {
@@ -372,6 +575,14 @@ function registerMotionStudioIpc({ ipcMain, app, dialog, shell, getMainWindow, g
   });
 
   function dispose() {
+    clearWorkerIdleTimer();
+    cancelRenderJobs(renderQueueState, "");
+    if (renderWorkerWindow && !renderWorkerWindow.isDestroyed()) {
+      try {
+        renderWorkerWindow.destroy();
+      } catch (_) {}
+      renderWorkerWindow = null;
+    }
     try {
       renderer.cancelAllSessions();
     } catch (_) {}

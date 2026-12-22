@@ -10,6 +10,12 @@ const LazyMotionStudioView = lazy(() =>
   }))
 );
 
+const LazyMotionRenderWorkerView = lazy(() =>
+  import("./components/motion/MotionRenderWorkerView").then((m) => ({
+    default: m.MotionRenderWorkerView
+  }))
+);
+
 export default function App() {
   const [currentHash, setCurrentHash] = useState(() => window.location.hash || "");
 
@@ -23,6 +29,16 @@ export default function App() {
 
   const urlParams = new URLSearchParams(window.location.search);
   const modeParam = urlParams.get("mode");
+
+  if (modeParam === "motion-render-worker") {
+    return (
+      <ErrorBoundary>
+        <Suspense fallback={null}>
+          <LazyMotionRenderWorkerView />
+        </Suspense>
+      </ErrorBoundary>
+    );
+  }
 
   if (modeParam === "motion-studio") {
     return (

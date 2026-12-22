@@ -21,6 +21,8 @@ import {
 } from "../motion/whisperAligner.js";
 import {
   computeTextHash,
+  computeSlideSpecHash,
+  isSlidePendingWebmSave,
   normalizeLyricMatchKey,
   formatSlideMovFileBaseName,
   findMatchingVersePositionSlides,
@@ -1739,5 +1741,146 @@ describe("Motion Lyric Studio — Preserve Edits on Mode Switch & ProPresenter R
     const reanalyzed = alignWhisperToSlides([manualSlide], whisperWords, 80)[0];
     expect(reanalyzed.audioStartManual).toBe(false);
     expect(reanalyzed.whisperMatched).toBe(true);
+  });
+
+  it("isSlidePendingWebmSave identifies only slides needing live .webm render while keeping legacy empty hashes safe", () => {
+    const base = generateSongChoreography(
+      [
+        { uuid: "u1", groupName: "Verse 1", text: "Satu dua" },
+        { uuid: "u2", groupName: "Verse 1", text: "Tiga empat" }
+      ],
+      "worship-cinema-glow"
+    )[0];
+    const hash = computeSlideSpecHash(base);
+
+    // Up-to-date rendered slide -> skip
+    expect(
+      isSlidePendingWebmSave({
+        ...base,
+        renderState: { status: "rendered", webmPath: "u1.webm", renderedSpecHash: hash }
+      })
+    ).toBe(false);
+
+    // Legacy rendered slide with empty renderedSpecHash -> keep safe (do not false-positive)
+    expect(
+      isSlidePendingWebmSave({
+        ...base,
+        renderState: { status: "rendered", webmPath: "u1.webm", renderedSpecHash: "" }
+      })
+    ).toBe(false);
+
+    // Stale, draft, error, missing webmPath, or hash mismatch -> needs render
+    expect(
+      isSlidePendingWebmSave({
+        ...base,
+        renderState: { status: "stale", webmPath: "u1.webm", renderedSpecHash: hash }
+      })
+    ).toBe(true);
+    expect(
+      isSlidePendingWebmSave({
+        ...base,
+        renderState: { status: "draft", webmPath: "", renderedSpecHash: "" }
+      })
+    ).toBe(true);
+    expect(
+      isSlidePendingWebmSave({
+        ...base,
+        renderState: { status: "error", webmPath: "u1.webm", renderedSpecHash: hash }
+      })
+    ).toBe(true);
+    expect(
+      isSlidePendingWebmSave({
+        ...base,
+        renderState: { status: "rendered", webmPath: "", renderedSpecHash: hash }
+      })
+    ).toBe(true);
+    expect(
+      isSlidePendingWebmSave({
+        ...base,
+        renderState: { status: "rendered", webmPath: "u1.webm", renderedSpecHash: "deadbeef" }
+      })
+    ).toBe(true);
+    expect(isSlidePendingWebmSave(null)).toBe(false);
+  });
+
+  it("matches computeSlideSpecHash between ESM schema and CJS project store and handles background queue safely", () => {
+    const req = createRequire(import.meta.url);
+    const { computeSlideSpecHash: cjsHash } = req("../../../electron/motion/motionProjectStore.cjs");
+    const {
+      createRenderQueueState,
+      enqueueRenderJobs,
+      takeNextRenderJob,
+      completeActiveRenderJob,
+      cancelRenderJobs,
+      getQueueSnapshot,
+      applyRenderResultToSong
+    } = req("../../../electron/motion/motionRenderQueue.cjs");
+
+    const slides = generateSongChoreography(
+      [
+        { uuid: "u1", groupName: "Verse 1", text: "Tuhan baik, kasih-Nya kekal selamanya!" },
+        { uuid: "u2", groupName: "Chorus", text: "Haleluya\nPuji Dia selamanya" }
+      ],
+      "worship-cinema-glow"
+    );
+    expect(cjsHash(null)).toBe(computeSlideSpecHash(null));
+    expect(cjsHash(slides[0])).toBe(computeSlideSpecHash(slides[0]));
+    expect(cjsHash(slides[1])).toBe(computeSlideSpecHash(slides[1]));
+
+    const q = createRenderQueueState();
+    const h0 = computeSlideSpecHash(slides[0]);
+    const h1 = computeSlideSpecHash(slides[1]);
+
+    // Enqueue 2 slides for song-a + 1 for song-b
+    enqueueRenderJobs(q, [
+      { songId: "song-a", slideId: slides[0].slideId, slideSpec: slides[0], specHash: h0 },
+      { songId: "song-a", slideId: slides[1].slideId, slideSpec: slides[1], specHash: h1 },
+      { songId: "song-b", slideId: "b-1", slideSpec: slides[0], specHash: h0 }
+    ]);
+    expect(getQueueSnapshot(q).queuedCount).toBe(3);
+
+    // Duplicate waiting job replaces snapshot in-place (count stays 3)
+    const dupRes = enqueueRenderJobs(q, [
+      { songId: "song-a", slideId: slides[1].slideId, slideSpec: slides[1], specHash: "new-hash" }
+    ]);
+    expect(dupRes.replaced).toBe(1);
+    expect(dupRes.added).toBe(0);
+    expect(getQueueSnapshot(q).queuedCount).toBe(3);
+
+    // Start first job, then re-enqueue same slideId while active -> MUST NOT be dropped
+    const active = takeNextRenderJob(q);
+    expect(active.songId).toBe("song-a");
+    const reEnqueueActive = enqueueRenderJobs(q, [
+      { songId: "song-a", slideId: slides[0].slideId, slideSpec: slides[0], specHash: "newer-hash" }
+    ]);
+    expect(reEnqueueActive.added).toBe(1);
+
+    // Cancel song-a -> leaves song-b queued and reports active song-a job to cancel
+    const cancelA = cancelRenderJobs(q, "song-a");
+    expect(cancelA.cancelActiveJobId).toBe(active.jobId);
+    expect(cancelA.removedCount).toBe(2);
+    expect(getQueueSnapshot(q).queuedCount).toBe(1);
+    expect(takeNextRenderJob(q).songId).toBe("song-b");
+
+    // Completing wrong/canceled jobId is ignored safely
+    expect(completeActiveRenderJob(q, "wrong-id")).toBeNull();
+
+    // applyRenderResultToSong: deleted song -> no-op
+    expect(applyRenderResultToSong(null, active, { ok: true, webmPath: "x.webm", specHash: h0 }).updated).toBe(false);
+
+    // applyRenderResultToSong: matching hash -> "rendered"
+    const song = { songId: "song-a", slides: [slides[0], slides[1]] };
+    const matched = applyRenderResultToSong(song, active, { ok: true, webmPath: "s0.webm", specHash: h0 });
+    expect(matched.updated).toBe(true);
+    expect(matched.renderState.status).toBe("rendered");
+
+    // applyRenderResultToSong: slide edited mid-render -> stays "stale"
+    const editedSong = {
+      ...song,
+      slides: [{ ...slides[0], text: "Teks sudah diubah saat render" }, slides[1]]
+    };
+    const mismatched = applyRenderResultToSong(editedSong, active, { ok: true, webmPath: "s0.webm", specHash: h0 });
+    expect(mismatched.updated).toBe(true);
+    expect(mismatched.renderState.status).toBe("stale");
   });
 });

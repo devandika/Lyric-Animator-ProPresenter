@@ -480,3 +480,20 @@ export function applySlideSettingsToTarget(sourceSlide, targetSlide, { includeTi
     }
   };
 }
+
+/**
+ * Returns true when a slide needs to be rendered to the live .webm cache
+ * (draft, stale, error, missing webmPath, or renderedSpecHash mismatch).
+ * Leaves computeSlideSpecHash untouched and guards empty legacy hashes.
+ */
+export function isSlidePendingWebmSave(slide) {
+  if (!slide) return false;
+  const rs = slide.renderState || {};
+  const status = rs.status || "draft";
+  if (status !== "rendered") return true;
+  if (!rs.webmPath) return true;
+  if (rs.renderedSpecHash && rs.renderedSpecHash !== computeSlideSpecHash(slide)) {
+    return true;
+  }
+  return false;
+}

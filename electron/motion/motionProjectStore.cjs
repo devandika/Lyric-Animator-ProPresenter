@@ -4,6 +4,49 @@ const { pathToFileURL } = require("url");
 
 const MOTION_SCHEMA_VERSION = 1;
 
+function normalizeLyricText(text) {
+  return String(text || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .trim();
+}
+
+function computeTextHash(text) {
+  const input = normalizeLyricText(text);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/**
+ * Exact CJS parity with src/lib/motion/motionSchema.js computeSlideSpecHash
+ * (verified by unit test in motionStudio.test.js).
+ */
+function computeSlideSpecHash(slideSpec) {
+  if (!slideSpec) return "00000000";
+  const clone = {
+    text: slideSpec.text,
+    stylePackId: slideSpec.stylePackId,
+    layoutMode: slideSpec.layoutMode,
+    phraseMode: slideSpec.phraseMode,
+    bpm: slideSpec.bpm,
+    seed: slideSpec.seed,
+    totalDurationSec: slideSpec.totalDurationSec,
+    holdDurationSec: slideSpec.holdDurationSec,
+    fps: slideSpec.fps,
+    typography: slideSpec.typography,
+    transform: slideSpec.transform,
+    animation: slideSpec.animation,
+    effects: slideSpec.effects,
+    idle: slideSpec.idle,
+    phrases: slideSpec.phrases
+  };
+  return computeTextHash(JSON.stringify(clone));
+}
+
 function normalizeSlideSpec(slide, idx = 0) {
   const s = slide && typeof slide === "object" ? slide : {};
   return {
@@ -513,6 +556,8 @@ function createMotionProjectStore(baseRootDir, laguRootDir = null) {
 module.exports = {
   createMotionProjectStore,
   normalizeSongProject,
+  computeTextHash,
+  computeSlideSpecHash,
   MOTION_SCHEMA_VERSION,
   sanitizeId,
   sanitizeWindowsName

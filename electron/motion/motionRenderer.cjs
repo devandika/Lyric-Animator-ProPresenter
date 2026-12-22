@@ -7,9 +7,15 @@
  */
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 const { sanitizeId, sanitizeWindowsName } = require("./motionProjectStore.cjs");
+
+function getBackgroundFfmpegThreads() {
+  const cpuCount = os.cpus()?.length || 4;
+  return String(Math.max(1, Math.min(4, Math.floor(cpuCount / 2))));
+}
 
 function resolveFfmpegPath() {
   try {
@@ -94,6 +100,8 @@ function createMotionRenderSessionManager(projectStore) {
       "-i", "pipe:0"
     ];
 
+    const renderThreads = getBackgroundFfmpegThreads();
+
     if (webmPath) {
       args.push(
         "-c:v", "libvpx-vp9",
@@ -101,6 +109,7 @@ function createMotionRenderSessionManager(projectStore) {
         "-auto-alt-ref", "0",
         "-deadline", "realtime",
         "-cpu-used", "5",
+        "-threads", renderThreads,
         "-crf", "26",
         "-b:v", "0",
         "-an",
@@ -113,6 +122,7 @@ function createMotionRenderSessionManager(projectStore) {
         args.push(
           "-c:v", "qtrle",
           "-pix_fmt", "argb",
+          "-threads", renderThreads,
           "-an",
           movPath
         );
@@ -123,6 +133,7 @@ function createMotionRenderSessionManager(projectStore) {
           "-pix_fmt", "yuva444p10le",
           "-alpha_bits", "16",
           "-vendor", "apl0",
+          "-threads", renderThreads,
           "-an",
           movPath
         );
@@ -133,6 +144,13 @@ function createMotionRenderSessionManager(projectStore) {
       stdio: ["pipe", "ignore", "pipe"],
       windowsHide: true
     });
+
+    // Keep background encoding polite so the foreground editor stays responsive
+    try {
+      if (proc.pid && typeof os.setPriority === "function" && os.constants?.priority) {
+        os.setPriority(proc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+      }
+    } catch (_) {}
 
     let stderrTail = "";
     proc.stderr.on("data", (chunk) => {

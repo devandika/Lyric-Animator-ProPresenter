@@ -21,6 +21,7 @@ export async function renderSlideToVideo({
   renderMov = true,
   exportMovPath = "",
   movCodec = "prores_4444",
+  reuseCanvas = null,
   onProgress,
   signal
 }) {
@@ -36,9 +37,9 @@ export async function renderSlideToVideo({
   const specHash = computeSlideSpecHash(slideSpec);
   const sessionId = `ren-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  const canvas = reuseCanvas || document.createElement("canvas");
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
   const startRes = await api.renderStart({

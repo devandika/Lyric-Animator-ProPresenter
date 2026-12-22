@@ -115,6 +115,27 @@ contextBridge.exposeInMainWorld("electronAPI", {
       ipcRenderer.invoke("motion-render-frame", { sessionId, buffer }),
     renderFinish: (sessionId) => ipcRenderer.invoke("motion-render-finish", { sessionId }),
     renderCancel: (sessionId) => ipcRenderer.invoke("motion-render-cancel", { sessionId }),
+    enqueueRenderJobs: (jobs) => ipcRenderer.invoke("motion-enqueue-render-jobs", { jobs }),
+    getRenderQueueStatus: () => ipcRenderer.invoke("motion-get-render-queue-status"),
+    cancelRenderQueue: (songId = "") => ipcRenderer.invoke("motion-cancel-render-queue", { songId }),
+    onRenderQueueUpdated: (callback) => {
+      const handler = (_event, status) => callback(status);
+      ipcRenderer.on("motion-render-queue-updated", handler);
+      return () => ipcRenderer.removeListener("motion-render-queue-updated", handler);
+    },
+    workerReady: () => ipcRenderer.send("motion-worker-ready"),
+    workerProgress: (payload) => ipcRenderer.send("motion-worker-progress", payload),
+    workerComplete: (payload) => ipcRenderer.send("motion-worker-complete", payload),
+    onWorkerJob: (callback) => {
+      const handler = (_event, job) => callback(job);
+      ipcRenderer.on("motion-worker-job", handler);
+      return () => ipcRenderer.removeListener("motion-worker-job", handler);
+    },
+    onWorkerCancelJob: (callback) => {
+      const handler = (_event, jobId) => callback(jobId);
+      ipcRenderer.on("motion-worker-cancel-job", handler);
+      return () => ipcRenderer.removeListener("motion-worker-cancel-job", handler);
+    },
     selectAudioFile: () => ipcRenderer.invoke("motion-select-audio-file"),
     getWhisperStatus: () => ipcRenderer.invoke("motion-whisper-status"),
     openWhisperDir: () => ipcRenderer.invoke("motion-whisper-open-dir"),
