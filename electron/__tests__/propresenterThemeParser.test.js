@@ -148,32 +148,49 @@ describe("propresenterThemeParser", () => {
     expect(isLocalProPresenterHost("198.51.100.42")).toBe(false);
   });
 
-  it("decodes Slide Video scale_behavior and end_behavior (loop vs stop-on-clear)", () => {
+  it("decodes Slide Video scale_behavior and real ProPresenter playback/end behavior (T.f12=1 loop vs one-shot V.f4=2)", () => {
     const encodeVarint = (n) => Buffer.from([n & 0x7f]);
     const encodeLen = (fn, payloadBuf) =>
       Buffer.concat([encodeVarint((fn << 3) | 2), encodeVarint(payloadBuf.length), payloadBuf]);
     const encodeVarintField = (fn, val) =>
       Buffer.concat([encodeVarint((fn << 3) | 0), encodeVarint(val)]);
 
-    // DrawingProperties: field 1 = 1 (SCALE_TO_FILL -> cover)
+    // Real ProPresenter one-shot (e.g. BABAK 1-5, 1.1 2.mov):
+    // DrawingProperties f1 = 1 (cover), TransportProperties f15 = 3 (with f12 unset), VideoProperties f4 = 2 (clear)
     const drawingCover = encodeVarintField(1, 1);
-    // TransportProperties: field 15 = 3 (STOP_ON_CLEAR -> loop=false, clearOnEnd=true)
-    const transportStopClear = encodeVarintField(15, 3);
-    // VideoTypeProperties (field 6 of Graphics.Media): field 1 = drawing, field 3 = transport
-    const videoProps1 = Buffer.concat([encodeLen(1, drawingCover), encodeLen(3, transportStopClear)]);
-    const mediaFields1 = parseProtoFields(encodeLen(6, videoProps1));
-    expect(decodeMediaVideoProperties(mediaFields1)).toEqual({
+    const transportOneShot = encodeVarintField(15, 3);
+    const innerVideoOneShot = encodeVarintField(4, 2);
+    const videoPropsOneShot = Buffer.concat([
+      encodeLen(1, drawingCover),
+      encodeLen(3, transportOneShot),
+      encodeLen(4, innerVideoOneShot)
+    ]);
+    const mediaFieldsOneShot = parseProtoFields(encodeLen(6, videoPropsOneShot));
+    expect(decodeMediaVideoProperties(mediaFieldsOneShot)).toEqual({
       objectFit: "cover",
       loop: false,
       clearOnEnd: true
     });
 
-    // TransportProperties: field 15 = 1 (LOOP -> loop=true, clearOnEnd=false), default drawing -> contain
-    const videoProps2 = encodeLen(3, encodeVarintField(15, 1));
-    const mediaFields2 = parseProtoFields(encodeLen(6, videoProps2));
-    expect(decodeMediaVideoProperties(mediaFields2)).toEqual({
+    // Real ProPresenter looping video (e.g. 1.2 2.mov & Media Playlist loops):
+    // TransportProperties f12 = 1 (LOOP) AND f15 = 3 must STILL resolve as loop=true, clearOnEnd=false
+    const transportLoop = Buffer.concat([
+      encodeVarintField(12, 1),
+      encodeVarintField(15, 3)
+    ]);
+    const videoPropsLoop = encodeLen(3, transportLoop);
+    const mediaFieldsLoop = parseProtoFields(encodeLen(6, videoPropsLoop));
+    expect(decodeMediaVideoProperties(mediaFieldsLoop)).toEqual({
       objectFit: "contain",
       loop: true,
+      clearOnEnd: false
+    });
+
+    // Empty transport defaults to non-loop without auto-clear
+    const mediaFieldsEmpty = parseProtoFields(encodeLen(6, encodeLen(3, Buffer.alloc(0))));
+    expect(decodeMediaVideoProperties(mediaFieldsEmpty)).toEqual({
+      objectFit: "contain",
+      loop: false,
       clearOnEnd: false
     });
   });

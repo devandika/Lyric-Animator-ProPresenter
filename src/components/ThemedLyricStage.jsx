@@ -1117,16 +1117,29 @@ export function ProPresenterShapeLayer({
   fadeDurationSecRef.current = Number(slideTransition?.durationSeconds) || 0.5;
   const lastPlayTriggerRef = useRef({ triggerKey, sourceIdentity, visible });
   const wasResetOnParkRef = useRef(false);
+  const pendingLoopRestartRef = useRef(false);
 
   if (prevSourceIdentityRef.current !== sourceIdentity) {
     prevSourceIdentityRef.current = sourceIdentity;
     wasResetOnParkRef.current = false;
+    pendingLoopRestartRef.current = false;
     setActiveVideoSrc(fill?.fileUrl || "");
   } else if (allowSrcUpgrade && fill?.fileUrl && fill.fileUrl !== activeVideoSrc) {
     wasResetOnParkRef.current = false;
+    pendingLoopRestartRef.current = false;
+    setActiveVideoSrc(fill.fileUrl);
+  } else if (
+    pendingLoopRestartRef.current &&
+    fill?.fileUrl &&
+    fill.fileUrl !== activeVideoSrc &&
+    !fill.fileUrl.includes("/live-alpha?")
+  ) {
+    wasResetOnParkRef.current = false;
+    pendingLoopRestartRef.current = false;
     setActiveVideoSrc(fill.fileUrl);
   } else if (videoLoadError && fill?.fileUrl && fill.fileUrl !== activeVideoSrc) {
     wasResetOnParkRef.current = false;
+    pendingLoopRestartRef.current = false;
     setActiveVideoSrc(fill.fileUrl);
   }
 
@@ -1185,6 +1198,7 @@ export function ProPresenterShapeLayer({
     }
 
     lastPlayTriggerRef.current = { triggerKey, sourceIdentity, visible: false };
+    pendingLoopRestartRef.current = false;
     if (resetToStartOnHide) {
       try {
         if (!vid.paused) vid.pause();
@@ -1246,7 +1260,21 @@ export function ProPresenterShapeLayer({
             onCanPlay={ensurePlay}
             onStalled={ensurePlay}
             onEnded={() => {
-              if (!fill.loop && fill.clearOnEnd) {
+              if (fill.loop) {
+                // Non-seekable live-alpha streams (Accept-Ranges: none) hit EOF without looping;
+                // switch to cached seekable .webm once ready (or wait for next theme poll) and resume.
+                if (activeVideoSrc.includes("/live-alpha?")) {
+                  if (fill?.fileUrl && !fill.fileUrl.includes("/live-alpha?")) {
+                    pendingLoopRestartRef.current = false;
+                    wasResetOnParkRef.current = false;
+                    setActiveVideoSrc(fill.fileUrl);
+                  } else {
+                    pendingLoopRestartRef.current = true;
+                  }
+                }
+                return;
+              }
+              if (fill.clearOnEnd) {
                 setEndedCleared(true);
               }
             }}

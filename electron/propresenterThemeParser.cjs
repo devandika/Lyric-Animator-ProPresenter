@@ -857,15 +857,25 @@ function decodeMediaVideoProperties(mfFields) {
         else objectFit = "contain";
       }
 
-      // field 3 = TransportProperties (field 15 = end_behavior: 0=STOP, 1=LOOP, 2=STOP_ON_BLACK, 3=STOP_ON_CLEAR, 4=FADE_TO_BLACK, 5=FADE_TO_CLEAR)
+      // field 3 = TransportProperties:
+      // - field 12 = playback_behavior (1 = LOOP, unset/0 = STOP)
+      // - note: field 15 is present (=3) across both looping and one-shot videos in real ProPresenter 7/20.x files
       const transportField = getField(vpf, 3);
       if (transportField?.val && Buffer.isBuffer(transportField.val)) {
         const tf = parseProtoFields(transportField.val);
-        const endBehavior = getField(tf, 15)?.val;
-        if (endBehavior !== undefined) {
-          const eb = Number(endBehavior);
-          loop = eb === 1;
-          clearOnEnd = eb === 3 || eb === 5;
+        const playbackBehavior = getField(tf, 12)?.val;
+        loop = Number(playbackBehavior) === 1;
+      }
+
+      // field 4 = VideoProperties (field 4 = end behavior: 2 observed on one-shot videos alongside unset T.f12)
+      if (!loop) {
+        const innerVideoField = getField(vpf, 4);
+        if (innerVideoField?.val && Buffer.isBuffer(innerVideoField.val)) {
+          const ivf = parseProtoFields(innerVideoField.val);
+          const videoEndBehavior = getField(ivf, 4)?.val;
+          if (Number(videoEndBehavior) === 2) {
+            clearOnEnd = true;
+          }
         }
       }
     } catch (_) {}
