@@ -38,6 +38,7 @@ const {
   testProPresenterEndpoint
 } = require("./networkDiscovery.cjs");
 const { registerMotionStudioIpc } = require("./motion/motionIpc.cjs");
+const { disposeVideoCache } = require("./videoCache.cjs");
 
 let mainWindow = null;
 let projectorWindow = null;
@@ -1030,11 +1031,17 @@ app.whenReady().then(() => {
 
 app.on("before-quit", () => {
   try {
+    disposeVideoCache();
+  } catch (_) {}
+  try {
     motionStudioController?.dispose?.();
   } catch (_) {}
 });
 
 app.on("will-quit", () => {
+  try {
+    disposeVideoCache();
+  } catch (_) {}
   try {
     motionStudioController?.dispose?.();
   } catch (_) {}

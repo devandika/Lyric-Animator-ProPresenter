@@ -2469,6 +2469,7 @@ export function ProPresenterLiveApp() {
                         durationSeconds={stageEffectiveSlide.durationSeconds}
                         animationEnabled={stageEffectiveSlide.animationEnabled}
                         offTransitionMode={stageEffectiveSlide.offTransitionMode}
+                        userOffTransitionMode={config.offTransitionMode || "fade"}
                         textEffectEnabled={stageEffectiveSlide.textEffectEnabled}
                         textEffectId={config.textEffectId || "ae-wiggle-pos"}
                         textEffectIntensity={config.textEffectIntensity ?? 1.0}

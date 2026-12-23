@@ -5,6 +5,20 @@ import {
   DEFAULT_PROPRESENTER_TRANSITION,
   isCutTransition
 } from "../lib/propresenterTransitions";
+import { resolveSlideTransitionPolicy } from "../lib/videoTransitionPolicy";
+
+const MAX_WARM_SLIDE_VIDEOS = 2;
+const EMPTY_PREWARM_ELEMENTS = [];
+
+function isVideoShapeElement(el) {
+  const fill = el?.fill;
+  if (!fill || fill.type !== "media" || fill.enabled === false) return false;
+  return Boolean(
+    fill.mediaType === "video" ||
+      (fill.fileUrl && /\.(mp4|webm|mov|m4v|mkv|avi|wmv)$/i.test(fill.fileUrl)) ||
+      (fill.fileUrl && fill.fileUrl.includes("/live-alpha?"))
+  );
+}
 
 function normalizeCompareText(value) {
   return String(value || "")
@@ -680,6 +694,8 @@ export function SlideBackdropFadeItem({ item, onExited }) {
   transitionRef.current = item.transition;
   const wasPresentRef = useRef(item.wasPresent);
   wasPresentRef.current = item.wasPresent;
+  const wasParkedRef = useRef(item.wasParked);
+  wasParkedRef.current = item.wasParked;
 
   useLayoutEffect(() => {
     const el = wrapRef.current;
@@ -706,6 +722,15 @@ export function SlideBackdropFadeItem({ item, onExited }) {
       }
     };
 
+    if (item.phase === "parked" || item.phase === "prewarm") {
+      phaseRef.current = item.phase;
+      cancelAnim(false);
+      el.style.visibility = "hidden";
+      el.style.opacity = "0";
+      el.style.zIndex = "-1";
+      return undefined;
+    }
+
     const currentTransition = transitionRef.current;
     const isCut = isCutTransition(currentTransition);
     const durationMs = isCut
@@ -715,7 +740,9 @@ export function SlideBackdropFadeItem({ item, onExited }) {
     if (item.phase === "active") {
       if (phaseRef.current === "active") return undefined;
       phaseRef.current = "active";
-      const fromOp = wasPresentRef.current ? readLiveOpacity(1) : 0;
+      el.style.visibility = "";
+      el.style.zIndex = String(item.element.zIndex ?? 0);
+      const fromOp = wasParkedRef.current || !wasPresentRef.current ? 0 : readLiveOpacity(1);
       cancelAnim(false);
 
       if (durationMs <= 0 || fromOp >= 0.99 || typeof el.animate !== "function") {
@@ -760,6 +787,7 @@ export function SlideBackdropFadeItem({ item, onExited }) {
     if (item.phase === "exiting") {
       if (phaseRef.current === "exiting") return undefined;
       phaseRef.current = "exiting";
+      el.style.visibility = "";
       const fromOp = readLiveOpacity(1);
       cancelAnim(false);
 
@@ -808,7 +836,9 @@ export function SlideBackdropFadeItem({ item, onExited }) {
     }
 
     return undefined;
-  }, [item.key, item.phase, onExited]);
+  }, [item.key, item.phase, item.element.zIndex, onExited]);
+
+  const isHiddenPoolItem = item.phase === "parked" || item.phase === "prewarm";
 
   return (
     <div
@@ -817,18 +847,36 @@ export function SlideBackdropFadeItem({ item, onExited }) {
         position: "absolute",
         inset: 0,
         pointerEvents: "none",
-        zIndex: item.element.zIndex
+        visibility: isHiddenPoolItem ? "hidden" : undefined,
+        opacity: isHiddenPoolItem ? 0 : undefined,
+        zIndex: isHiddenPoolItem ? -1 : item.element.zIndex
       }}
     >
       <ProPresenterShapeLayer
         element={item.element}
-        visible={true}
+        visible={!isHiddenPoolItem}
         triggerKey={item.playToken ? `${item.triggerKey}#${item.playToken}` : item.triggerKey}
         animationEnabled={item.animationEnabled}
         slideTransition={item.transition}
+        allowSrcUpgrade={item.phase === "parked" || Boolean(item.upgradeSrcOnWake)}
+        resetToStartOnHide={Boolean(item.isVideo)}
       />
     </div>
   );
+}
+
+function enforceWarmVideoPoolLimit(list, maxWarm = MAX_WARM_SLIDE_VIDEOS) {
+  const parked = list.filter((it) => it.phase === "parked");
+  if (parked.length <= maxWarm) return list;
+  const evictCount = parked.length - maxWarm;
+  const evictKeys = new Set(
+    parked
+      .slice()
+      .sort((a, b) => (a.parkedAt || 0) - (b.parkedAt || 0))
+      .slice(0, evictCount)
+      .map((it) => it.key)
+  );
+  return list.filter((it) => !evictKeys.has(it.key));
 }
 
 export function SlideBackdropStack({
@@ -836,9 +884,14 @@ export function SlideBackdropStack({
   visible,
   triggerKey,
   animationEnabled,
-  slideTransition
+  slideTransition,
+  poolScopeKey = "",
+  prewarmVideoElements = EMPTY_PREWARM_ELEMENTS
 }) {
   const [items, setItems] = useState([]);
+  const parkSeqRef = useRef(0);
+  const currentScopeKeyRef = useRef(poolScopeKey);
+  currentScopeKeyRef.current = poolScopeKey;
 
   useEffect(() => {
     const activeElements = visible ? elements : [];
@@ -849,6 +902,20 @@ export function SlideBackdropStack({
       nextMap.set(k, el);
     }
 
+    const prewarmMap = new Map();
+    if (Array.isArray(prewarmVideoElements)) {
+      for (const el of prewarmVideoElements) {
+        if (!isVideoShapeElement(el)) continue;
+        const mediaId = el.fill?.sourceFilePath || el.fill?.fileUrl || "";
+        const k = `${el.id}::${mediaId}`;
+        if (!nextMap.has(k)) {
+          prewarmMap.set(k, el);
+        }
+      }
+    }
+
+    const isCut = isCutTransition(slideTransition);
+
     setItems((prev) => {
       const nextList = [];
       const seenKeys = new Set();
@@ -856,23 +923,74 @@ export function SlideBackdropStack({
       for (const existing of prev) {
         if (nextMap.has(existing.key)) {
           seenKeys.add(existing.key);
-          const reentered = existing.phase === "exiting";
+          const nextEl = nextMap.get(existing.key);
+          const reenteredFromExit = existing.phase === "exiting";
+          const wokeFromPool = existing.phase === "parked" || existing.phase === "prewarm";
+          const shouldUpgradeSrc =
+            existing.phase === "parked" &&
+            existing.element?.fill?.fileUrl !== nextEl.fill?.fileUrl;
           nextList.push({
             ...existing,
-            element: nextMap.get(existing.key),
+            element: nextEl,
+            isVideo: isVideoShapeElement(nextEl),
+            scopeKey: poolScopeKey,
             phase: "active",
-            wasPresent: true,
-            playToken: reentered ? (existing.playToken || 0) + 1 : existing.playToken || 0,
+            wasPresent: !wokeFromPool,
+            wasParked: wokeFromPool,
+            upgradeSrcOnWake: shouldUpgradeSrc,
+            playToken: reenteredFromExit ? (existing.playToken || 0) + 1 : existing.playToken || 0,
             triggerKey,
             animationEnabled,
             transition: slideTransition
           });
+        } else if (prewarmMap.has(existing.key)) {
+          seenKeys.add(existing.key);
+          const preEl = prewarmMap.get(existing.key);
+          if (existing.phase === "parked") {
+            const upgradePrewarmSrc = existing.element?.fill?.fileUrl !== preEl.fill?.fileUrl;
+            nextList.push({
+              ...existing,
+              element: preEl,
+              isVideo: true,
+              scopeKey: poolScopeKey,
+              upgradeSrcOnWake: upgradePrewarmSrc
+            });
+          } else {
+            nextList.push({
+              ...existing,
+              element: preEl,
+              isVideo: true,
+              scopeKey: poolScopeKey,
+              phase: "prewarm",
+              wasPresent: false,
+              wasParked: false
+            });
+          }
+        } else if (existing.phase === "prewarm") {
+          // Drop canceled prewarm videos immediately on rapid slide switch
+        } else if (existing.phase === "parked") {
+          // Flush warm pool when switching to a different presentation/song
+          if (poolScopeKey && existing.scopeKey === poolScopeKey) {
+            nextList.push(existing);
+          }
         } else if (existing.phase !== "exiting") {
-          nextList.push({
-            ...existing,
-            phase: "exiting",
-            transition: slideTransition
-          });
+          if (isCut && existing.isVideo && poolScopeKey && existing.scopeKey === poolScopeKey) {
+            nextList.push({
+              ...existing,
+              phase: "parked",
+              wasParked: false,
+              parkedAt: ++parkSeqRef.current,
+              transition: slideTransition
+            });
+          } else if (isCut) {
+            // Instant Cut removes non-video or unscoped elements immediately
+          } else {
+            nextList.push({
+              ...existing,
+              phase: "exiting",
+              transition: slideTransition
+            });
+          }
         } else {
           nextList.push(existing);
         }
@@ -883,8 +1001,11 @@ export function SlideBackdropStack({
           nextList.push({
             key: k,
             element: el,
+            isVideo: isVideoShapeElement(el),
+            scopeKey: poolScopeKey,
             phase: "active",
             wasPresent: false,
+            wasParked: false,
             playToken: 0,
             triggerKey,
             animationEnabled,
@@ -893,12 +1014,48 @@ export function SlideBackdropStack({
         }
       }
 
-      return nextList;
+      for (const [k, el] of prewarmMap.entries()) {
+        if (!seenKeys.has(k)) {
+          nextList.push({
+            key: k,
+            element: el,
+            isVideo: true,
+            scopeKey: poolScopeKey,
+            phase: "prewarm",
+            wasPresent: false,
+            wasParked: false,
+            playToken: 0,
+            triggerKey,
+            animationEnabled,
+            transition: slideTransition
+          });
+        }
+      }
+
+      return enforceWarmVideoPoolLimit(nextList);
     });
-  }, [elements, visible, triggerKey, animationEnabled, slideTransition]);
+  }, [elements, visible, triggerKey, animationEnabled, slideTransition, poolScopeKey, prewarmVideoElements]);
 
   const handleExited = useCallback((key) => {
-    setItems((prev) => prev.filter((item) => item.key !== key));
+    setItems((prev) => {
+      const target = prev.find((it) => it.key === key);
+      if (!target || target.phase !== "exiting") return prev;
+      const scope = currentScopeKeyRef.current;
+      if (target.isVideo && scope && target.scopeKey === scope) {
+        const parkedList = prev.map((it) =>
+          it.key === key
+            ? {
+                ...it,
+                phase: "parked",
+                wasParked: false,
+                parkedAt: ++parkSeqRef.current
+              }
+            : it
+        );
+        return enforceWarmVideoPoolLimit(parkedList);
+      }
+      return prev.filter((item) => item.key !== key);
+    });
   }, []);
 
   if (items.length === 0) return null;
@@ -934,7 +1091,9 @@ export function ProPresenterShapeLayer({
   visible,
   triggerKey = "",
   animationEnabled = true,
-  slideTransition = null
+  slideTransition = null,
+  allowSrcUpgrade = false,
+  resetToStartOnHide = false
 }) {
   const videoRef = useRef(null);
   const [endedCleared, setEndedCleared] = useState(false);
@@ -957,11 +1116,17 @@ export function ProPresenterShapeLayer({
   const fadeDurationSecRef = useRef(Number(slideTransition?.durationSeconds) || 0.5);
   fadeDurationSecRef.current = Number(slideTransition?.durationSeconds) || 0.5;
   const lastPlayTriggerRef = useRef({ triggerKey, sourceIdentity, visible });
+  const wasResetOnParkRef = useRef(false);
 
   if (prevSourceIdentityRef.current !== sourceIdentity) {
     prevSourceIdentityRef.current = sourceIdentity;
+    wasResetOnParkRef.current = false;
     setActiveVideoSrc(fill?.fileUrl || "");
+  } else if (allowSrcUpgrade && fill?.fileUrl && fill.fileUrl !== activeVideoSrc) {
+    wasResetOnParkRef.current = false;
+    setActiveVideoSrc(fill.fileUrl);
   } else if (videoLoadError && fill?.fileUrl && fill.fileUrl !== activeVideoSrc) {
+    wasResetOnParkRef.current = false;
     setActiveVideoSrc(fill.fileUrl);
   }
 
@@ -970,6 +1135,7 @@ export function ProPresenterShapeLayer({
   useEffect(() => {
     setVideoLoadError(false);
     setEndedCleared(false);
+    wasResetOnParkRef.current = false;
     if (!isMediaVideo) return undefined;
     const vid = videoRef.current;
     return () => {
@@ -987,7 +1153,7 @@ export function ProPresenterShapeLayer({
   }, [isMediaVideo, activeVideoSrc]);
 
   // Start/restart playback only on genuine cue change, source switch, or re-showing after hide;
-  // pause after fade-out completes.
+  // when parked in warm pool, pause & rewind once immediately to avoid cold decode + double-restart.
   useEffect(() => {
     if (!isMediaVideo) return undefined;
     const vid = videoRef.current;
@@ -995,14 +1161,19 @@ export function ProPresenterShapeLayer({
 
     if (visible) {
       const prev = lastPlayTriggerRef.current;
+      const alreadyResetOnPark = wasResetOnParkRef.current;
+      wasResetOnParkRef.current = false;
       const shouldRestart =
-        prev.visible === false ||
-        prev.triggerKey !== triggerKey ||
-        prev.sourceIdentity !== sourceIdentity;
+        !alreadyResetOnPark &&
+        (prev.visible === false ||
+          prev.triggerKey !== triggerKey ||
+          prev.sourceIdentity !== sourceIdentity);
       lastPlayTriggerRef.current = { triggerKey, sourceIdentity, visible: true };
       setEndedCleared(false);
       try {
         if (shouldRestart && vid.readyState >= 1 && !fill?.loop) {
+          vid.currentTime = 0;
+        } else if (alreadyResetOnPark && vid.ended && !fill?.loop) {
           vid.currentTime = 0;
         }
         if (vid.paused) {
@@ -1014,6 +1185,17 @@ export function ProPresenterShapeLayer({
     }
 
     lastPlayTriggerRef.current = { triggerKey, sourceIdentity, visible: false };
+    if (resetToStartOnHide) {
+      try {
+        if (!vid.paused) vid.pause();
+        if (!fill?.loop && vid.readyState >= 1) {
+          vid.currentTime = 0;
+          wasResetOnParkRef.current = true;
+        }
+      } catch (_) {}
+      return undefined;
+    }
+
     const fadeMs = Math.max(80, Math.round(fadeDurationSecRef.current * 1000) + 60);
     const pauseTimer = setTimeout(() => {
       try {
@@ -1021,7 +1203,7 @@ export function ProPresenterShapeLayer({
       } catch (_) {}
     }, fadeMs);
     return () => clearTimeout(pauseTimer);
-  }, [isMediaVideo, activeVideoSrc, fill?.loop, visible, triggerKey, sourceIdentity]);
+  }, [isMediaVideo, activeVideoSrc, fill?.loop, visible, triggerKey, sourceIdentity, resetToStartOnHide]);
 
   const effectiveVisible = visible && !endedCleared && !videoLoadError;
 
@@ -1176,6 +1358,7 @@ function LyricStageSlot({
   textEffectSpeed,
   slideTransition,
   hasPendingThemeChangeRef,
+  fastExitOnEmpty = false,
   onBeforeEnter
 }) {
   return (
@@ -1193,6 +1376,7 @@ function LyricStageSlot({
         textEffectSpeed={textEffectSpeed}
         proSlideTransition={slideTransition}
         hasPendingThemeChangeRef={hasPendingThemeChangeRef}
+        fastExitOnEmpty={fastExitOnEmpty}
         onBeforeEnter={onBeforeEnter}
         fontFamily={textStyle ? textStyle.fontFamily : "Inter, sans-serif"}
         fontSize={textStyle ? textStyle.fontSize : 72}
@@ -1243,6 +1427,7 @@ export function ThemedLyricStage({
   durationSeconds = 1.0,
   animationEnabled = true,
   offTransitionMode = "fade",
+  userOffTransitionMode = "",
   textEffectEnabled = false,
   textEffectId = "ae-wiggle-pos",
   textEffectIntensity = 1.0,
@@ -1267,10 +1452,11 @@ export function ThemedLyricStage({
   const [isTransitioningOut, setIsTransitioningOut] = useState(false);
 
   const targetHasSlideMedia = doesThemeHaveSlideMedia(themeInfo);
+  const targetHasSlideVideo = doesThemeHaveSlideVideo(themeInfo);
   const targetHasContent = Boolean(trimmed) || targetHasSlideMedia;
   const hasVisibleSlide = targetHasContent;
   const hasSlideVideoTransition =
-    doesThemeHaveSlideVideo(themeInfo) || doesThemeHaveSlideVideo(displayedThemeInfo);
+    targetHasSlideVideo || doesThemeHaveSlideVideo(displayedThemeInfo);
   const rawSlideTransition =
     themeInfo?.cueSlideTransition || slideTransition || DEFAULT_PROPRESENTER_TRANSITION;
   const rawTrType = rawSlideTransition?.type || "";
@@ -1279,51 +1465,33 @@ export function ThemedLyricStage({
   const rawTrDirection = rawSlideTransition?.direction || "left";
   const rawTrSource = rawSlideTransition?.source || "";
 
-  const effectiveSlideTransition = useMemo(() => {
-    if (hasSlideVideoTransition) {
-      return {
-        type: "dissolve",
-        name: "Fade",
-        durationSeconds: 0.5,
-        direction: "left",
-        source: "video-slide-fade"
-      };
-    }
-    if (animationEnabled === false) {
-      if (offTransitionMode === "cut") {
-        return {
-          type: "cut",
-          name: "Cut",
-          durationSeconds: 0,
-          direction: "left",
-          source: "user-off-mode"
-        };
-      }
-      return {
-        type: "dissolve",
-        name: "Fade",
-        durationSeconds: rawTrDuration > 0.01 ? rawTrDuration : 0.5,
-        direction: "left",
-        source: "user-off-mode"
-      };
-    }
-    return {
-      type: rawTrType || DEFAULT_PROPRESENTER_TRANSITION.type,
-      name: rawTrName || DEFAULT_PROPRESENTER_TRANSITION.name,
-      durationSeconds: rawTrDuration,
-      direction: rawTrDirection,
-      source: rawTrSource || DEFAULT_PROPRESENTER_TRANSITION.source
-    };
-  }, [
-    hasSlideVideoTransition,
-    animationEnabled,
-    offTransitionMode,
-    rawTrType,
-    rawTrName,
-    rawTrDuration,
-    rawTrDirection,
-    rawTrSource
-  ]);
+  const effectiveSlideTransition = useMemo(
+    () =>
+      resolveSlideTransitionPolicy({
+        hasSlideVideoTransition,
+        rawSlideTransition: {
+          type: rawTrType,
+          name: rawTrName,
+          durationSeconds: rawTrDuration,
+          direction: rawTrDirection,
+          source: rawTrSource
+        },
+        animationEnabled,
+        offTransitionMode,
+        userOffTransitionMode
+      }),
+    [
+      hasSlideVideoTransition,
+      animationEnabled,
+      offTransitionMode,
+      userOffTransitionMode,
+      rawTrType,
+      rawTrName,
+      rawTrDuration,
+      rawTrDirection,
+      rawTrSource
+    ]
+  );
   const shouldWaitForExit = animationEnabled !== false;
 
   const latestThemeInfoRef = useRef(themeInfo);
@@ -1661,6 +1829,29 @@ export function ThemedLyricStage({
     return list;
   }, [backdropElements, primaryVisuals, primaryTextEl, secondaryVisuals]);
 
+  // Pre-mount ONLY video elements of the incoming slide while outgoing text finishes exiting
+  const prewarmVideoElements = useMemo(() => {
+    if (!isTransitioningOut || !targetHasSlideVideo || !themeInfo) {
+      return EMPTY_PREWARM_ELEMENTS;
+    }
+    const list = [];
+    const seen = new Set();
+    const pushIfVideo = (el) => {
+      if (!isVideoShapeElement(el)) return;
+      const mediaId = el.fill?.sourceFilePath || el.fill?.fileUrl || "";
+      const k = `${el.id}::${mediaId}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      list.push(el);
+    };
+    for (const el of themeInfo.layout?.elements || []) pushIfVideo(el);
+    for (const el of themeInfo.cueMediaElements || []) pushIfVideo(el);
+    return list.length > 0 ? list : EMPTY_PREWARM_ELEMENTS;
+  }, [isTransitioningOut, targetHasSlideVideo, themeInfo]);
+
+  const poolScopeKey =
+    themeInfo?.resolvedPresentationPath || displayedThemeInfo?.resolvedPresentationPath || "";
+
   return (
     <div ref={wrapperRef} className="themed-stage-wrapper">
       <div
@@ -1678,6 +1869,8 @@ export function ThemedLyricStage({
           triggerKey={activeThemeForRender?.cueUuid || activeThemeForRender?.versionKey || ""}
           animationEnabled={animationEnabled}
           slideTransition={effectiveSlideTransition}
+          poolScopeKey={poolScopeKey}
+          prewarmVideoElements={prewarmVideoElements}
         />
 
         {/* 2. Persistent Primary Lyric Stage (never remounted across themed/unthemed transitions) */}
@@ -1698,6 +1891,7 @@ export function ThemedLyricStage({
           textEffectSpeed={textEffectSpeed}
           slideTransition={effectiveSlideTransition}
           hasPendingThemeChangeRef={hasPendingThemeChangeRef}
+          fastExitOnEmpty={targetHasSlideVideo && !latestPrimaryText}
           onBeforeEnter={handleBeforeEnter}
         />
 

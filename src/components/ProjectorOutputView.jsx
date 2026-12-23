@@ -197,6 +197,7 @@ export function ProjectorOutputView({ isPopout = false }) {
         durationSeconds={effectiveSlide.durationSeconds}
         animationEnabled={effectiveSlide.animationEnabled}
         offTransitionMode={effectiveSlide.offTransitionMode}
+        userOffTransitionMode={config.offTransitionMode || "fade"}
         textEffectEnabled={effectiveSlide.textEffectEnabled}
         textEffectId={config.textEffectId || "ae-wiggle-pos"}
         textEffectIntensity={config.textEffectIntensity ?? 1.0}

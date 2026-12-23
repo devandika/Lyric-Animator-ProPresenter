@@ -2317,6 +2317,9 @@ function refreshPlayableMediaEntry(entry) {
   if (!entry || !entry.filePath) return entry;
   if (entry.mediaType === "video") {
     const playable = resolvePlayableVideoSync(entry.filePath);
+    if (playable?.isPendingTranscode) {
+      setImmediate(() => prewarmVideoAsync(entry.filePath));
+    }
     if (playable?.fileUrl) {
       return { ...entry, fileUrl: playable.fileUrl };
     }
@@ -2581,6 +2584,9 @@ function refreshLayoutMediaFills(layout) {
       const srcPath = el.fill.sourceFilePath || el.fill.filePath;
       if (srcPath) {
         const playable = resolvePlayableVideoSync(srcPath);
+        if (playable?.isPendingTranscode) {
+          setImmediate(() => prewarmVideoAsync(srcPath));
+        }
         if (
           playable &&
           (playable.fileUrl !== el.fill.fileUrl ||

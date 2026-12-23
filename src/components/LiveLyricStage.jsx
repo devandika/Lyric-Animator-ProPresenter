@@ -211,6 +211,7 @@ export function LiveLyricStage({
   stageBounds = null,
   lineBackground = null,
   className = "",
+  fastExitOnEmpty = false,
   onBeforeEnter = null
 }) {
   const reactId = useId();
@@ -244,6 +245,8 @@ export function LiveLyricStage({
   proSlideTransitionRef.current = proSlideTransition;
   const onBeforeEnterRef = useRef(onBeforeEnter);
   onBeforeEnterRef.current = onBeforeEnter;
+  const fastExitOnEmptyRef = useRef(Boolean(fastExitOnEmpty));
+  fastExitOnEmptyRef.current = Boolean(fastExitOnEmpty);
   const stageBoundsRef = useRef(stageBounds);
   stageBoundsRef.current = stageBounds;
 
@@ -574,7 +577,7 @@ export function LiveLyricStage({
               phase: "exit",
               preset: exitPreset,
               durationSeconds,
-              fastExit: wasEntering,
+              fastExit: wasEntering || (!trimmed && fastExitOnEmptyRef.current),
               abortSignal: transitionAbort.signal,
               onFinished: () => {
                 stopTextEffect();
@@ -677,8 +680,11 @@ export function LiveLyricStage({
               a.cancel();
             } catch (_) {}
           });
+          const clearFadeSec = fastExitOnEmptyRef.current
+            ? Math.min(Number(proTr.durationSeconds) || 0.18, 0.18)
+            : proTr.durationSeconds;
           await new Promise((resolve) => {
-            startSmoothFade(prev.container, fromOp, 0, proTr.durationSeconds, () => {
+            startSmoothFade(prev.container, fromOp, 0, clearFadeSec, () => {
               stopTextEffect();
               prev.container.remove();
               resolve();
@@ -848,7 +854,7 @@ export function LiveLyricStage({
               phase: "exit",
               preset: exitPreset,
               durationSeconds,
-              fastExit: wasEntering,
+              fastExit: wasEntering || (!trimmed && fastExitOnEmptyRef.current),
               abortSignal: transitionAbort.signal,
               onFinished: () => {
                 stopTextEffect();
