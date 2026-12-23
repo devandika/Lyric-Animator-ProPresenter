@@ -11,6 +11,23 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return () => ipcRenderer.removeListener("projector-status", handler);
   },
 
+  launchOutputs: (outputsList) => ipcRenderer.send("launch-outputs", outputsList),
+  closeAllOutputs: () => ipcRenderer.send("close-all-outputs"),
+  getOutputsStatus: () => ipcRenderer.invoke("get-outputs-status"),
+  onOutputsStatusChange: (callback) => {
+    const handler = (_event, status) => callback(status);
+    ipcRenderer.on("outputs-status", handler);
+    return () => ipcRenderer.removeListener("outputs-status", handler);
+  },
+
+  identifyDisplays: (descriptors) => ipcRenderer.invoke("identify-displays", descriptors),
+  closeIdentify: () => ipcRenderer.send("close-identify"),
+  onIdentifyStatusChange: (callback) => {
+    const handler = (_event, status) => callback(status);
+    ipcRenderer.on("identify-status", handler);
+    return () => ipcRenderer.removeListener("identify-status", handler);
+  },
+
   launchLivePopout: (bounds) => ipcRenderer.send("launch-live-popout", bounds),
   closeLivePopout: () => ipcRenderer.send("close-live-popout"),
   getLivePopoutStatus: () => ipcRenderer.invoke("get-live-popout-status"),

@@ -137,7 +137,7 @@ function getWindowsDisplays() {
   const DISPLAY_DEVICE_PRIMARY_DEVICE = 0x00000004;
 
   const displays = [];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 256; i++) {
     const adapter = makeEmptyDisplayDevice(ddSize);
     if (!EnumDisplayDevicesW(null, i, adapter, 0)) break;
     if ((adapter.StateFlags & DISPLAY_DEVICE_ACTIVE) === 0) continue;

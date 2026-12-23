@@ -38,7 +38,7 @@ function resolveWritableLaguRoot(app) {
   return fallback;
 }
 
-function registerMotionStudioIpc({ ipcMain, app, dialog, shell, getMainWindow, getProjectorWindow, loadAppUrl, iconPath }) {
+function registerMotionStudioIpc({ ipcMain, app, dialog, shell, getMainWindow, getProjectorWindow, getProjectorWindows, loadAppUrl, iconPath }) {
   const motionRootDir = path.join(app.getPath("userData"), "motion-studio");
   const laguRootDir = resolveWritableLaguRoot(app);
   const store = createMotionProjectStore(motionRootDir, laguRootDir);
@@ -151,7 +151,13 @@ function registerMotionStudioIpc({ ipcMain, app, dialog, shell, getMainWindow, g
 
   function broadcastLiveIndexUpdated() {
     const index = store.buildLiveMotionIndex();
-    const targets = [getMainWindow?.(), getProjectorWindow?.(), studioWindow].filter(
+    const projectorTargets =
+      typeof getProjectorWindows === "function"
+        ? getProjectorWindows() || []
+        : getProjectorWindow?.()
+        ? [getProjectorWindow()]
+        : [];
+    const targets = [getMainWindow?.(), ...projectorTargets, studioWindow].filter(
       (win) => win && !win.isDestroyed()
     );
     for (const win of targets) {

@@ -12,9 +12,9 @@ import { MotionLyricOverlay } from "./motion/MotionLyricOverlay";
 
 /**
  * Dedicated Fullscreen Projector / Pop-out Live Program View
- * Loaded when URL has ?mode=projector or ?mode=live-popout
+ * Loaded when URL has ?mode=projector[&outputId=...] or ?mode=live-popout
  */
-export function ProjectorOutputView({ isPopout = false }) {
+export function ProjectorOutputView({ isPopout = false, outputId = "" }) {
   const [slideText, setSlideText] = useState("");
   const [config, setConfig] = useState(() => loadInitialConfig());
   const [themeInfo, setThemeInfo] = useState(null);
@@ -43,6 +43,9 @@ export function ProjectorOutputView({ isPopout = false }) {
   const configRef = useRef(config);
   configRef.current = config;
   const wasScriptureSlideRef = useRef(false);
+  const effectiveTargetIdRef = useRef(String(outputId || "").trim());
+  effectiveTargetIdRef.current = String(outputId || "").trim();
+  const isPrimaryTargetRef = useRef(isPopout || !String(outputId || "").trim());
 
   useEffect(() => {
     if (isPopout) {
@@ -54,9 +57,25 @@ export function ProjectorOutputView({ isPopout = false }) {
     const bc = new BroadcastChannel("propresenter_animator_channel");
     bcRef.current = bc;
 
+    const effectiveTargetId = String(outputId || "").trim();
+    const matchesTarget = (msg) => {
+      if (!msg?.outputId) return true;
+      if (!effectiveTargetId) {
+        return Boolean(msg.isPrimaryPreview);
+      }
+      return msg.outputId === effectiveTargetId;
+    };
+    const trackPrimaryFlag = (msg) => {
+      if (msg && "isPrimaryPreview" in msg) {
+        isPrimaryTargetRef.current = Boolean(msg.isPrimaryPreview);
+      }
+    };
+
     bc.onmessage = (event) => {
       const data = event.data;
       if (data?.type === "SLIDE_UPDATE") {
+        if (!matchesTarget(data)) return;
+        trackPrimaryFlag(data);
         if (data.config) {
           setConfig(data.config);
         }
@@ -70,29 +89,52 @@ export function ProjectorOutputView({ isPopout = false }) {
       } else if (data?.type === "CONFIG_UPDATE" && data.config) {
         setConfig(data.config);
       } else if (data?.type === "THEME_UPDATE") {
+        if (!matchesTarget(data)) return;
+        trackPrimaryFlag(data);
         setThemeInfo(data.themeInfo || null);
       } else if (data?.type === "LAYER_STATE_UPDATE" && data.layerState) {
+        if (!matchesTarget(data)) return;
+        trackPrimaryFlag(data);
         setLayerState(data.layerState);
       } else if (data?.type === "COUNTDOWN_RUNTIME_UPDATE" && data.runtime) {
         setCountdownRuntime(data.runtime);
       } else if (data?.type === "MOTION_CLIP_UPDATE") {
+        if (!matchesTarget(data)) return;
+        trackPrimaryFlag(data);
         setMotionClipState({
           activeClip: data.activeClip || null,
           nextClip: data.nextClip || null
         });
       } else if (data?.type === "SYNC_STATE") {
-        setSlideText(data.text || "");
+        if (data.primaryOutputId) {
+          isPrimaryTargetRef.current =
+            isPopout || !effectiveTargetId || data.primaryOutputId === effectiveTargetId;
+        }
         if (data.config) setConfig(data.config);
+        if (data.countdownRuntime) setCountdownRuntime(data.countdownRuntime);
+        const scoped =
+          effectiveTargetId && data.outputsById?.[effectiveTargetId]
+            ? data.outputsById[effectiveTargetId]
+            : null;
+        if (scoped) {
+          setSlideText(scoped.text || "");
+          if ("themeInfo" in scoped) setThemeInfo(scoped.themeInfo || null);
+          if (scoped.layerState) setLayerState(scoped.layerState);
+          if ("motionClipState" in scoped) {
+            setMotionClipState(scoped.motionClipState || { activeClip: null, nextClip: null });
+          }
+          return;
+        }
+        setSlideText(data.text || "");
         if ("themeInfo" in data) setThemeInfo(data.themeInfo || null);
         if (data.layerState) setLayerState(data.layerState);
-        if (data.countdownRuntime) setCountdownRuntime(data.countdownRuntime);
         if ("motionClipState" in data) {
           setMotionClipState(data.motionClipState || { activeClip: null, nextClip: null });
         }
       }
     };
 
-    bc.postMessage({ type: "REQUEST_STATE" });
+    bc.postMessage({ type: "REQUEST_STATE", outputId: effectiveTargetId });
 
     const allowHtmlFullscreen = isPopout || !window.electronAPI;
     const toggleFullscreen = () => {
@@ -114,7 +156,7 @@ export function ProjectorOutputView({ isPopout = false }) {
         window.removeEventListener("dblclick", toggleFullscreen);
       }
     };
-  }, [isPopout]);
+  }, [isPopout, outputId]);
 
   // Forward shortcuts triggered from detached Live Program Preview window to main window
   useEffect(() => {
@@ -179,11 +221,36 @@ export function ProjectorOutputView({ isPopout = false }) {
     Boolean(slideText)
   );
 
+  const handleMediaVideoTelemetry = useCallback((telemetry) => {
+    if (!isPrimaryTargetRef.current || !bcRef.current) return;
+    try {
+      bcRef.current.postMessage({
+        type: "VIDEO_TELEMETRY",
+        source: "media",
+        outputId: effectiveTargetIdRef.current,
+        telemetry
+      });
+    } catch (_) {}
+  }, []);
+
+  const handleSlideVideoTelemetry = useCallback((telemetry) => {
+    if (!isPrimaryTargetRef.current || !bcRef.current) return;
+    try {
+      bcRef.current.postMessage({
+        type: "VIDEO_TELEMETRY",
+        source: "slide",
+        outputId: effectiveTargetIdRef.current,
+        telemetry
+      });
+    } catch (_) {}
+  }, []);
+
   const content = (
     <>
       <MediaLayer
         media={layerState.activeMedia}
         transition={layerState.mediaTransition}
+        onVideoTelemetry={handleMediaVideoTelemetry}
       />
       <MotionLyricOverlay
         activeClip={isMotionOverlayActive ? effectiveMotionClip : null}
@@ -206,6 +273,7 @@ export function ProjectorOutputView({ isPopout = false }) {
         countdownConfig={config.countdownOverlay}
         countdownRuntime={countdownRuntime}
         isInteractiveCountdown={false}
+        onSlideVideoTelemetry={handleSlideVideoTelemetry}
       />
       {layerState.stageMessage && (
         <div className="pro-message-overlay">{layerState.stageMessage}</div>

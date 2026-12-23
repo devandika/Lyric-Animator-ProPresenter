@@ -41,7 +41,10 @@ const { registerMotionStudioIpc } = require("./motion/motionIpc.cjs");
 const { disposeVideoCache } = require("./videoCache.cjs");
 
 let mainWindow = null;
-let projectorWindow = null;
+const projectorWindows = new Map();
+const identifyWindows = new Set();
+let identifyDismissTimer = null;
+let activeIdentifyKey = "";
 let motionStudioController = null;
 let livePopoutWindow = null;
 let hasCheckedStartupUpdate = false;
@@ -312,11 +315,45 @@ function buildAndSetAppMenu() {
   Menu.setApplicationMenu(menu);
 }
 
+function getActiveOutputIds() {
+  const ids = [];
+  for (const [id, win] of projectorWindows.entries()) {
+    if (win && !win.isDestroyed()) {
+      ids.push(id);
+    } else {
+      projectorWindows.delete(id);
+    }
+  }
+  return ids;
+}
+
+function getActiveProjectorWindows() {
+  const list = [];
+  for (const [id, win] of projectorWindows.entries()) {
+    if (win && !win.isDestroyed()) {
+      list.push(win);
+    } else {
+      projectorWindows.delete(id);
+    }
+  }
+  return list;
+}
+
 function notifyProjectorStatus() {
-  const isLive = Boolean(projectorWindow && !projectorWindow.isDestroyed());
+  const activeOutputIds = getActiveOutputIds();
+  const isLive = activeOutputIds.length > 0;
   if (mainWindow && !mainWindow.isDestroyed()) {
     try {
       mainWindow.webContents.send("projector-status", isLive);
+      mainWindow.webContents.send("outputs-status", { isLive, activeOutputIds });
+    } catch (_) {}
+  }
+}
+
+function notifyIdentifyStatus(active, key = "") {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.webContents.send("identify-status", { active: Boolean(active), key: active ? String(key || "") : "" });
     } catch (_) {}
   }
 }
@@ -448,9 +485,8 @@ function createMainWindow() {
 
   mainWindow.on("closed", () => {
     mainWindow = null;
-    if (projectorWindow && !projectorWindow.isDestroyed()) {
-      projectorWindow.close();
-    }
+    closeIdentifyOverlays();
+    closeAllProjectorOutputs();
     if (livePopoutWindow && !livePopoutWindow.isDestroyed()) {
       livePopoutWindow.close();
     }
@@ -466,51 +502,72 @@ function applyProjectorBounds(win, bounds) {
   enforceAlwaysOnTop(win);
 }
 
-function openProjectorOnDisplay(displayIndex = 1) {
-  let targetDisplay = null;
+function resolveTargetDisplay({ displayId = "", displayIndex = 1 } = {}) {
+  const targetId = String(displayId || "").trim();
+  const safeIdx = Number.isInteger(Number(displayIndex)) ? Number(displayIndex) : 1;
+
   if (process.platform === "win32") {
     try {
       const winDisplays = getWindowsDisplays();
       if (winDisplays.length > 0) {
-        const chosenWin =
-          winDisplays[displayIndex] || winDisplays[winDisplays.length - 1] || winDisplays[0];
-        targetDisplay = resolveElectronDisplayForWindows(chosenWin);
+        let chosenWin = targetId
+          ? winDisplays.find((d) => String(d.deviceName || "") === targetId)
+          : null;
+        if (!chosenWin) {
+          chosenWin =
+            winDisplays[safeIdx] || winDisplays[winDisplays.length - 1] || winDisplays[0];
+        }
+        return resolveElectronDisplayForWindows(chosenWin);
       }
     } catch (_) {}
   }
-  if (!targetDisplay) {
-    const electronDisplays = screen.getAllDisplays();
-    targetDisplay =
-      electronDisplays[displayIndex] ||
-      electronDisplays[electronDisplays.length - 1] ||
-      screen.getPrimaryDisplay();
+
+  const electronDisplays = screen.getAllDisplays();
+  if (targetId) {
+    const byId = electronDisplays.find((d) => String(d.id) === targetId);
+    if (byId) return byId;
   }
+  return (
+    electronDisplays[safeIdx] ||
+    electronDisplays[electronDisplays.length - 1] ||
+    screen.getPrimaryDisplay()
+  );
+}
+
+function openProjectorOutput(output = {}) {
+  const outputId = String(output?.id || "output-default").trim() || "output-default";
+  const outputName = String(output?.name || "Output Utama").trim() || "Output Utama";
+  const targetDisplay = resolveTargetDisplay({
+    displayId: output?.displayId || "",
+    displayIndex: output?.displayIndex ?? 1
+  });
   const { x, y, width, height } = targetDisplay.bounds;
 
-  if (projectorWindow && !projectorWindow.isDestroyed()) {
-    if (projectorWindow.isFullScreen()) {
-      projectorWindow.setFullScreen(false);
+  const existing = projectorWindows.get(outputId);
+  if (existing && !existing.isDestroyed()) {
+    if (existing.isFullScreen()) {
+      existing.setFullScreen(false);
     }
-    applyProjectorBounds(projectorWindow, { x, y, width, height });
-    if (typeof projectorWindow.showInactive === "function") {
-      projectorWindow.showInactive();
+    applyProjectorBounds(existing, { x, y, width, height });
+    if (typeof existing.showInactive === "function") {
+      existing.showInactive();
     } else {
-      projectorWindow.show();
+      existing.show();
     }
-    enforceAlwaysOnTop(projectorWindow);
+    enforceAlwaysOnTop(existing);
     notifyProjectorStatus();
-    return;
+    return existing;
   }
 
   // Borderless DWM-composed topmost window (matches livePopoutWindow's smooth swapchain
   // and avoids Windows exclusive fullscreen / background FPS driver throttling)
-  projectorWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     x,
     y,
     width,
     height,
     show: false,
-    title: "Lyric Projector Output",
+    title: `Lyric Projector — ${outputName}`,
     icon: APP_ICON_PATH,
     frame: false,
     fullscreen: false,
@@ -535,27 +592,202 @@ function openProjectorOnDisplay(displayIndex = 1) {
     }
   });
 
-  projectorWindow.setMenuBarVisibility(false);
-  projectorWindow.setMenu(null);
-  projectorWindow.webContents.setBackgroundThrottling(false);
-  attachAlwaysOnTopGuards(projectorWindow);
-  applyProjectorBounds(projectorWindow, { x, y, width, height });
+  projectorWindows.set(outputId, win);
+  win.setMenuBarVisibility(false);
+  win.setMenu(null);
+  win.webContents.setBackgroundThrottling(false);
+  attachAlwaysOnTopGuards(win);
+  applyProjectorBounds(win, { x, y, width, height });
 
-  if (typeof projectorWindow.showInactive === "function") {
-    projectorWindow.showInactive();
+  if (typeof win.showInactive === "function") {
+    win.showInactive();
   } else {
-    projectorWindow.show();
+    win.show();
   }
-  enforceAlwaysOnTop(projectorWindow);
+  enforceAlwaysOnTop(win);
 
-  loadRendererUrl(projectorWindow, { mode: "projector" });
+  loadRendererUrl(win, { mode: "projector", outputId });
 
-  projectorWindow.on("closed", () => {
-    projectorWindow = null;
+  win.on("closed", () => {
+    if (projectorWindows.get(outputId) === win) {
+      projectorWindows.delete(outputId);
+    }
     notifyProjectorStatus();
   });
 
   notifyProjectorStatus();
+  return win;
+}
+
+function openProjectorOnDisplay(displayIndex = 1) {
+  return openProjectorOutput({
+    id: "output-default",
+    name: "Output Utama",
+    displayIndex
+  });
+}
+
+function closeAllProjectorOutputs() {
+  const wins = Array.from(projectorWindows.values());
+  projectorWindows.clear();
+  for (const win of wins) {
+    try {
+      if (win && !win.isDestroyed()) win.close();
+    } catch (_) {}
+  }
+  notifyProjectorStatus();
+}
+
+function syncProjectorOutputs(outputsList = []) {
+  const enabledList = (Array.isArray(outputsList) ? outputsList : []).filter(
+    (o) => o && o.enabled !== false
+  );
+  const keepIds = new Set(
+    enabledList.map((o) => String(o.id || "output-default").trim() || "output-default")
+  );
+
+  for (const [id, win] of Array.from(projectorWindows.entries())) {
+    if (!keepIds.has(id)) {
+      projectorWindows.delete(id);
+      try {
+        if (win && !win.isDestroyed()) win.close();
+      } catch (_) {}
+    }
+  }
+
+  for (const out of enabledList) {
+    openProjectorOutput(out);
+  }
+  notifyProjectorStatus();
+}
+
+function closeIdentifyOverlays() {
+  if (identifyDismissTimer) {
+    clearTimeout(identifyDismissTimer);
+    identifyDismissTimer = null;
+  }
+  activeIdentifyKey = "";
+  const list = Array.from(identifyWindows);
+  identifyWindows.clear();
+  for (const win of list) {
+    try {
+      if (win && !win.isDestroyed()) win.destroy();
+    } catch (_) {}
+  }
+  notifyIdentifyStatus(false, "");
+}
+
+function toggleIdentifyOverlays(descriptors = []) {
+  const list = Array.isArray(descriptors) && descriptors.length > 0 ? descriptors : null;
+  const requestedKey =
+    list && list.length === 1 && list[0]?.key
+      ? String(list[0].key)
+      : list && list.length === 1 && list[0]?.outputId
+      ? String(list[0].outputId)
+      : "all";
+
+  if (identifyWindows.size > 0) {
+    const isSameTarget = activeIdentifyKey === requestedKey;
+    closeIdentifyOverlays();
+    if (isSameTarget) {
+      return { active: false, key: "" };
+    }
+  }
+
+  const targets = [];
+
+  if (list) {
+    for (const item of list) {
+      const disp = resolveTargetDisplay({
+        displayId: item.displayId || "",
+        displayIndex: item.displayIndex ?? 0
+      });
+      targets.push({ item, bounds: disp.bounds });
+    }
+  } else {
+    const allDisplays = screen.getAllDisplays();
+    const primaryId = screen.getPrimaryDisplay().id;
+    allDisplays.forEach((d, idx) => {
+      const scale = d.scaleFactor || 1;
+      targets.push({
+        item: {
+          label: `Layar ${idx + 1}`,
+          width: Math.round(d.bounds.width * scale),
+          height: Math.round(d.bounds.height * scale),
+          hz: Math.round(Number(d.displayFrequency) || 60),
+          isPrimary: d.id === primaryId,
+          mappedOutputs: []
+        },
+        bounds: d.bounds
+      });
+    });
+  }
+
+  activeIdentifyKey = requestedKey;
+
+  for (const { bounds } of targets) {
+    const win = new BrowserWindow({
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
+      show: false,
+      frame: false,
+      transparent: true,
+      alwaysOnTop: true,
+      focusable: false,
+      skipTaskbar: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      hasShadow: false,
+      enableLargerThanScreen: true,
+      backgroundColor: "#00000000",
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true,
+        backgroundThrottling: false
+      }
+    });
+
+    identifyWindows.add(win);
+    win.setMenuBarVisibility(false);
+    win.setMenu(null);
+    try {
+      win.setIgnoreMouseEvents(true);
+    } catch (_) {}
+
+    const identifyHtml = `<!doctype html><html><head><meta charset="utf-8"><style>
+      html,body{margin:0;padding:0;width:100vw;height:100vh;overflow:hidden;background:transparent;}
+      .frame{box-sizing:border-box;width:100vw;height:100vh;display:flex;align-items:center;justify-content:center;background:rgba(14,165,233,0.06);border:8px solid rgba(56,189,248,0.92);box-shadow:inset 0 0 64px rgba(14,165,233,0.5),inset 0 0 18px rgba(56,189,248,0.75);pointer-events:none;user-select:none;}
+      .label{font-family:'Segoe UI',system-ui,sans-serif;font-size:clamp(48px,11vmin,156px);font-weight:900;letter-spacing:0.14em;line-height:1;color:#f0f9ff;-webkit-text-stroke:2px rgba(2,132,199,0.9);text-shadow:0 0 28px rgba(56,189,248,0.95),0 0 12px rgba(14,165,233,0.9),0 4px 16px rgba(0,0,0,0.75);}
+    </style></head><body><div class="frame"><div class="label">IDENTIFY</div></div></body></html>`;
+
+    win.once("ready-to-show", () => {
+      if (win.isDestroyed()) return;
+      applyProjectorBounds(win, bounds);
+      if (typeof win.showInactive === "function") {
+        win.showInactive();
+      } else {
+        win.show();
+      }
+      enforceAlwaysOnTop(win);
+    });
+
+    win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(identifyHtml)}`);
+
+    win.on("closed", () => {
+      identifyWindows.delete(win);
+    });
+  }
+
+  notifyIdentifyStatus(true, activeIdentifyKey);
+  identifyDismissTimer = setTimeout(() => {
+    closeIdentifyOverlays();
+  }, 3500);
+  identifyDismissTimer.unref?.();
+  return { active: true, key: activeIdentifyKey };
 }
 
 function openLivePopoutWindow(bounds = {}) {
@@ -670,18 +902,36 @@ ipcMain.handle("get-screens", () => {
 });
 
 ipcMain.handle("get-projector-status", () => {
-  return Boolean(projectorWindow && !projectorWindow.isDestroyed());
+  return getActiveOutputIds().length > 0;
 });
 
-ipcMain.on("launch-projector", (event, displayIndex) => {
+ipcMain.on("launch-projector", (_event, displayIndex) => {
   openProjectorOnDisplay(displayIndex);
 });
 
 ipcMain.on("close-projector", () => {
-  if (projectorWindow && !projectorWindow.isDestroyed()) {
-    projectorWindow.close();
-  }
-  notifyProjectorStatus();
+  closeAllProjectorOutputs();
+});
+
+ipcMain.handle("get-outputs-status", () => {
+  const activeOutputIds = getActiveOutputIds();
+  return { isLive: activeOutputIds.length > 0, activeOutputIds };
+});
+
+ipcMain.on("launch-outputs", (_event, outputsList) => {
+  syncProjectorOutputs(outputsList);
+});
+
+ipcMain.on("close-all-outputs", () => {
+  closeAllProjectorOutputs();
+});
+
+ipcMain.handle("identify-displays", (_event, descriptors) => {
+  return toggleIdentifyOverlays(descriptors);
+});
+
+ipcMain.on("close-identify", () => {
+  closeIdentifyOverlays();
 });
 
 ipcMain.handle("get-live-popout-status", () => {
@@ -984,7 +1234,8 @@ app.whenReady().then(() => {
     dialog,
     shell,
     getMainWindow: () => mainWindow,
-    getProjectorWindow: () => projectorWindow,
+    getProjectorWindow: () => getActiveProjectorWindows()[0] || null,
+    getProjectorWindows: () => getActiveProjectorWindows(),
     iconPath: APP_ICON_PATH,
     loadAppUrl: (win, queryStr) => {
       const query = {};
@@ -1031,6 +1282,9 @@ app.whenReady().then(() => {
 
 app.on("before-quit", () => {
   try {
+    closeIdentifyOverlays();
+  } catch (_) {}
+  try {
     disposeVideoCache();
   } catch (_) {}
   try {
@@ -1039,6 +1293,12 @@ app.on("before-quit", () => {
 });
 
 app.on("will-quit", () => {
+  try {
+    closeIdentifyOverlays();
+  } catch (_) {}
+  try {
+    closeAllProjectorOutputs();
+  } catch (_) {}
   try {
     disposeVideoCache();
   } catch (_) {}

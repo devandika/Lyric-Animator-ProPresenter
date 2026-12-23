@@ -9,6 +9,7 @@ import {
   resolveSlideTransitionPolicy,
   shouldSeekSlideVideoToStart
 } from "../lib/videoTransitionPolicy";
+import { extractVideoDisplayName } from "../lib/videoPlaybackState";
 
 const MAX_WARM_SLIDE_VIDEOS = 2;
 const EMPTY_PREWARM_ELEMENTS = [];
@@ -689,7 +690,7 @@ export function buildTextBoxBackdropKey(prefix, element, visuals, fallbackSlot =
   )},${Math.round(b.height || 0)}:${rot}:${fillSig}:${strokeSig}`;
 }
 
-export function SlideBackdropFadeItem({ item, onExited }) {
+export function SlideBackdropFadeItem({ item, onExited, onVideoTelemetry = null }) {
   const wrapRef = useRef(null);
   const animRef = useRef(null);
   const phaseRef = useRef("");
@@ -864,6 +865,7 @@ export function SlideBackdropFadeItem({ item, onExited }) {
         allowSrcUpgrade={item.phase === "parked" || Boolean(item.upgradeSrcOnWake)}
         resetToStartOnHide={Boolean(item.isVideo)}
         reenterToken={item.playToken || 0}
+        onVideoTelemetry={item.phase === "active" ? onVideoTelemetry : null}
       />
     </div>
   );
@@ -890,12 +892,15 @@ export function SlideBackdropStack({
   animationEnabled,
   slideTransition,
   poolScopeKey = "",
-  prewarmVideoElements = EMPTY_PREWARM_ELEMENTS
+  prewarmVideoElements = EMPTY_PREWARM_ELEMENTS,
+  onVideoTelemetry = null
 }) {
   const [items, setItems] = useState([]);
   const parkSeqRef = useRef(0);
   const currentScopeKeyRef = useRef(poolScopeKey);
   currentScopeKeyRef.current = poolScopeKey;
+  const onVideoTelemetryRef = useRef(onVideoTelemetry);
+  onVideoTelemetryRef.current = onVideoTelemetry;
 
   useEffect(() => {
     const activeElements = visible ? elements : [];
@@ -1062,10 +1067,24 @@ export function SlideBackdropStack({
     });
   }, []);
 
+  const hasActiveVideoItem = items.some((it) => it.phase === "active" && it.isVideo);
+  useEffect(() => {
+    if (!hasActiveVideoItem) {
+      onVideoTelemetryRef.current?.(null);
+    }
+  }, [hasActiveVideoItem]);
+
+  useEffect(() => () => onVideoTelemetryRef.current?.(null), []);
+
   if (items.length === 0) return null;
 
   return items.map((item) => (
-    <SlideBackdropFadeItem key={item.key} item={item} onExited={handleExited} />
+    <SlideBackdropFadeItem
+      key={item.key}
+      item={item}
+      onExited={handleExited}
+      onVideoTelemetry={onVideoTelemetry}
+    />
   ));
 }
 
@@ -1098,11 +1117,16 @@ export function ProPresenterShapeLayer({
   slideTransition = null,
   allowSrcUpgrade = false,
   resetToStartOnHide = false,
-  reenterToken = 0
+  reenterToken = 0,
+  onVideoTelemetry = null
 }) {
   const videoRef = useRef(null);
   const [endedCleared, setEndedCleared] = useState(false);
   const [videoLoadError, setVideoLoadError] = useState(false);
+  const onVideoTelemetryRef = useRef(onVideoTelemetry);
+  onVideoTelemetryRef.current = onVideoTelemetry;
+  const fillMetaRef = useRef(element.fill);
+  fillMetaRef.current = element.fill;
   const { bounds, rotation, opacity, path: pathData, fill, stroke, shadow, feather } = element;
   const w = Math.max(1, bounds.width);
   const h = Math.max(1, bounds.height);
@@ -1233,6 +1257,37 @@ export function ProPresenterShapeLayer({
   }, [isMediaVideo, activeVideoSrc, fill?.loop, visible, triggerKey, sourceIdentity, resetToStartOnHide, reenterToken]);
 
   const effectiveVisible = visible && !endedCleared && !videoLoadError;
+
+  // Read-only throttled playback telemetry for active visible slide video (ignores parked/prewarm/exiting)
+  const shouldEmitVideoTelemetry = Boolean(isMediaVideo && effectiveVisible && onVideoTelemetry);
+  useEffect(() => {
+    if (!shouldEmitVideoTelemetry) return undefined;
+    const vid = videoRef.current;
+    if (!vid) return undefined;
+
+    const emit = () => {
+      if (!vid.isConnected || typeof onVideoTelemetryRef.current !== "function") return;
+      const meta = fillMetaRef.current;
+      onVideoTelemetryRef.current({
+        name: extractVideoDisplayName(meta),
+        sourceFilePath: meta?.sourceFilePath || meta?.filePath || "",
+        url: activeVideoSrc,
+        currentTime: Number(vid.currentTime) || 0,
+        duration: Number.isFinite(vid.duration) ? vid.duration : 0,
+        isPlaying: !vid.paused && !vid.ended,
+        updatedAt: Date.now()
+      });
+    };
+
+    emit();
+    const timer = setInterval(emit, 250);
+    const events = ["loadedmetadata", "durationchange", "play", "pause", "ended", "seeked"];
+    events.forEach((ev) => vid.addEventListener(ev, emit));
+    return () => {
+      clearInterval(timer);
+      events.forEach((ev) => vid.removeEventListener(ev, emit));
+    };
+  }, [shouldEmitVideoTelemetry, activeVideoSrc]);
 
   const wrapperStyle = {
     position: "absolute",
@@ -1478,7 +1533,8 @@ export function ThemedLyricStage({
   countdownRuntime = null,
   isInteractiveCountdown = false,
   onCountdownPositionChange = null,
-  onCountdownFontSizeChange = null
+  onCountdownFontSizeChange = null,
+  onSlideVideoTelemetry = null
 }) {
   const wrapperRef = useRef(null);
   const [scale, setScale] = useState(1);
@@ -1912,6 +1968,7 @@ export function ThemedLyricStage({
           slideTransition={effectiveSlideTransition}
           poolScopeKey={poolScopeKey}
           prewarmVideoElements={prewarmVideoElements}
+          onVideoTelemetry={onSlideVideoTelemetry}
         />
 
         {/* 2. Persistent Primary Lyric Stage (never remounted across themed/unthemed transitions) */}

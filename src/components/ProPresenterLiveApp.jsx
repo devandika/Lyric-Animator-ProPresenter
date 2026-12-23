@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
+import { createPortal } from "react-dom";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ProPresenterConnector } from "../lib/propresenterConnector";
 import { VALID_TEXT_EFFECT_IDS } from "../lib/textEffectEngine";
@@ -21,6 +22,15 @@ import {
   clearAllSongPresetsInActiveProfile
 } from "../lib/profileManager";
 import { useCountdownControl } from "../hooks/useCountdownControl";
+import { useMultiOutputs } from "../hooks/useMultiOutputs";
+import {
+  DEFAULT_OUTPUT_ID,
+  buildSingleOutputIdentifyPayload,
+  findDuplicateDisplayConflicts,
+  getOutputConnectionConfig,
+  resolveOutputDisplay,
+  resolveOutputLookScreen
+} from "../lib/outputRouter";
 export { ProjectorOutputView } from "./ProjectorOutputView";
 import { SettingsView } from "./SettingsView";
 import {
@@ -29,6 +39,12 @@ import {
   doesThemeHaveSlideVideo
 } from "./ThemedLyricStage";
 import { MediaLayer } from "./MediaLayer";
+import { VideoDurationBar } from "./VideoDurationBar";
+import {
+  extractVideoDisplayName,
+  isVideoPathOrUrl,
+  resolveEffectiveVideoPlayback
+} from "../lib/videoPlaybackState";
 import {
   MotionLyricOverlay,
   resolveMotionClipFromIndex
@@ -112,6 +128,39 @@ function extractLookThemeSlideUuid(lookScr) {
     return String(raw.slide?.uuid || raw.id?.uuid || raw.uuid || "").trim();
   }
   return "";
+}
+
+function findFirstSlideVideoName(info) {
+  if (!info) return "";
+  const lists = [info.cueMediaElements || [], info.layout?.elements || []];
+  for (const list of lists) {
+    for (const el of list) {
+      const fill = el?.fill;
+      if (!fill || fill.type !== "media" || fill.enabled === false) continue;
+      if (fill.mediaType === "video" || isVideoPathOrUrl(fill.fileUrl || fill.sourceFilePath)) {
+        const name = extractVideoDisplayName(fill);
+        if (name) return name;
+      }
+    }
+  }
+  return "";
+}
+
+function isSameTelemetrySample(prev, next) {
+  if (!prev && !next) return true;
+  if (!prev || !next) return false;
+  if (
+    prev.name !== next.name ||
+    prev.isPlaying !== next.isPlaying ||
+    Math.floor(prev.duration || 0) !== Math.floor(next.duration || 0) ||
+    Math.floor((prev.currentTime || 0) * 4) !== Math.floor((next.currentTime || 0) * 4)
+  ) {
+    return false;
+  }
+  // Allow periodic heartbeat (~1s) so a paused active video never expires as stale.
+  return typeof prev.updatedAt === "number" && typeof next.updatedAt === "number"
+    ? next.updatedAt - prev.updatedAt < 1000
+    : true;
 }
 
 function OffTransitionSegment({ value, disabled, toolbar = false, onChange }) {
@@ -199,11 +248,17 @@ export function ProPresenterLiveApp() {
   const [themeInfo, setThemeInfo] = useState(null);
   const [activeMedia, setActiveMedia] = useState(null);
   const [layerTransitions, setLayerTransitions] = useState({ media: null, slide: null });
+  const [proVideoTransport, setProVideoTransport] = useState(null);
+  const [localVideoTelemetry, setLocalVideoTelemetry] = useState({ media: null, slide: null });
+  const [remoteVideoTelemetry, setRemoteVideoTelemetry] = useState({ media: null, slide: null });
 
   // Windows Physical Displays & Output Live State
   const [screensList, setScreensList] = useState([]);
   const [selectedScreenIndex, setSelectedScreenIndex] = useState(1);
   const [isProjectorLive, setIsProjectorLive] = useState(false);
+  const [outputMenuOpen, setOutputMenuOpen] = useState(false);
+  const [identifyingOutputId, setIdentifyingOutputId] = useState("");
+  const [settingsInitialTab, setSettingsInitialTab] = useState("connection");
   const [isLivePopoutOpen, setIsLivePopoutOpen] = useState(false);
   const [showLocalPreviewWhileLive, setShowLocalPreviewWhileLive] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -235,6 +290,28 @@ export function ProPresenterLiveApp() {
 
   const isExternalStageActive = isProjectorLive || isLivePopoutOpen;
   const pauseLocalStageForGpu = isExternalStageActive && !showLocalPreviewWhileLive;
+  const pauseLocalStageForGpuRef = useRef(pauseLocalStageForGpu);
+  pauseLocalStageForGpuRef.current = pauseLocalStageForGpu;
+
+  useEffect(() => {
+    if (!isExternalStageActive) {
+      setRemoteVideoTelemetry({ media: null, slide: null });
+    }
+  }, [isExternalStageActive]);
+
+  const handleLocalMediaTelemetry = useCallback((telemetry) => {
+    if (pauseLocalStageForGpuRef.current) return;
+    setLocalVideoTelemetry((prev) =>
+      isSameTelemetrySample(prev.media, telemetry) ? prev : { ...prev, media: telemetry }
+    );
+  }, []);
+
+  const handleLocalSlideTelemetry = useCallback((telemetry) => {
+    if (pauseLocalStageForGpuRef.current) return;
+    setLocalVideoTelemetry((prev) =>
+      isSameTelemetrySample(prev.slide, telemetry) ? prev : { ...prev, slide: telemetry }
+    );
+  }, []);
 
   useEffect(() => {
     const api = window.electronAPI;
@@ -333,8 +410,27 @@ export function ProPresenterLiveApp() {
 
   const screenDetailsRef = useRef(null);
   const popupWindowRef = useRef(null);
+  const popupWindowsMapRef = useRef(new Map());
   const livePopoutRef = useRef(null);
   const stageViewportRef = useRef(null);
+  const outputDropdownRef = useRef(null);
+  const outputMenuRef = useRef(null);
+  const [outputMenuPos, setOutputMenuPos] = useState({ top: 52, right: 16 });
+  const perOutputStateRef = useRef(new Map());
+
+  const configuredOutputs = Array.isArray(config.outputs) && config.outputs.length > 0
+    ? config.outputs
+    : [{ id: DEFAULT_OUTPUT_ID, name: "Output Utama", enabled: true, displayId: "", displayIndex: selectedScreenIndex, connectionMode: "primary", proHost: "", proPort: 50001, customWorkspaceDir: "", proScreenUuid: "", proScreenIndex: config.propresenterScreenIndex ?? -1 }];
+  const primaryOutput =
+    configuredOutputs.find((o) => o.id === config.primaryPreviewOutputId) ||
+    configuredOutputs[0];
+  const primaryConnCfg = getOutputConnectionConfig(primaryOutput, config);
+  const primaryOutputIdRef = useRef(primaryOutput.id);
+  primaryOutputIdRef.current = primaryOutput.id;
+  const primaryOutputRef = useRef(primaryOutput);
+  primaryOutputRef.current = primaryOutput;
+  const enabledOutputs = configuredOutputs.filter((o) => o.enabled !== false);
+  const displayConflicts = findDuplicateDisplayConflicts(configuredOutputs, screensList);
 
   // Persistent BroadcastChannel & sync refs
   const broadcastChannelRef = useRef(null);
@@ -383,6 +479,18 @@ export function ProPresenterLiveApp() {
     }
   }, []);
 
+  const emitPrimaryBroadcast = useCallback(
+    (msg) => {
+      const targetId = primaryOutputIdRef.current || DEFAULT_OUTPUT_ID;
+      const tagged =
+        msg && (msg.type === "SLIDE_UPDATE" || msg.type === "THEME_UPDATE" || msg.type === "LAYER_STATE_UPDATE" || msg.type === "MOTION_CLIP_UPDATE")
+          ? { ...msg, outputId: targetId, isPrimaryPreview: true }
+          : msg;
+      safeBroadcast(tagged);
+    },
+    [safeBroadcast]
+  );
+
   const {
     countdownRuntime,
     countdownRuntimeRef,
@@ -404,18 +512,39 @@ export function ProPresenterLiveApp() {
       const data = event.data;
       if (data?.type === "REQUEST_STATE") {
         try {
+          const primaryId = primaryOutputIdRef.current || DEFAULT_OUTPUT_ID;
+          const outputsById = {};
+          for (const [oid, snap] of perOutputStateRef.current.entries()) {
+            outputsById[oid] = snap;
+          }
+          outputsById[primaryId] = {
+            text: currentSlideTextRef.current,
+            themeInfo: themeInfoRef.current,
+            layerState: layerStateRef.current,
+            motionClipState: motionClipStateRef.current
+          };
           bc.postMessage({
             type: "SYNC_STATE",
+            primaryOutputId: primaryId,
             text: currentSlideTextRef.current,
             config: configRef.current,
             themeInfo: themeInfoRef.current,
             layerState: layerStateRef.current,
             countdownRuntime: countdownRuntimeRef.current,
-            motionClipState: motionClipStateRef.current
+            motionClipState: motionClipStateRef.current,
+            outputsById
           });
         } catch (_) {}
       } else if (data?.type === "SHORTCUT_ACTION" && data.action) {
         dispatchShortcutActionRef.current?.(data.action);
+      } else if (data?.type === "VIDEO_TELEMETRY") {
+        const primaryId = primaryOutputIdRef.current || DEFAULT_OUTPUT_ID;
+        if (data.outputId && data.outputId !== primaryId) return;
+        const slot = data.source === "slide" ? "slide" : "media";
+        const sample = data.telemetry || null;
+        setRemoteVideoTelemetry((prev) =>
+          isSameTelemetrySample(prev[slot], sample) ? prev : { ...prev, [slot]: sample }
+        );
       }
     };
 
@@ -706,7 +835,7 @@ export function ProPresenterLiveApp() {
 
   // Read ProPresenter's default preview/output screen UUID when connected to local ProPresenter
   useEffect(() => {
-    const effectiveHost = config.proHost || PROPRESENTER_HOST;
+    const effectiveHost = primaryConnCfg.host || PROPRESENTER_HOST;
     resolvedMediaCacheRef.current.clear();
     lastThemeVersionRef.current = "";
     window.electronAPI
@@ -715,9 +844,9 @@ export function ProPresenterLiveApp() {
         setDefaultScreenUuid(uuid || "");
       })
       .catch(() => {});
-  }, [config.proHost, config.customWorkspaceDir]);
+  }, [primaryConnCfg.host, primaryConnCfg.customWorkspaceDir]);
 
-  // Track projector window & live pop-out window state from Electron
+  // Track projector window, identify overlay & live pop-out window state from Electron
   useEffect(() => {
     if (!window.electronAPI?.onProjectorStatusChange) return;
     window.electronAPI.getProjectorStatus?.().then((live) => {
@@ -727,6 +856,55 @@ export function ProPresenterLiveApp() {
       setIsProjectorLive(Boolean(live));
     });
   }, []);
+
+  useEffect(() => {
+    if (!window.electronAPI?.onIdentifyStatusChange) return undefined;
+    return window.electronAPI.onIdentifyStatusChange((status) => {
+      if (status && typeof status === "object") {
+        setIdentifyingOutputId(status.active ? String(status.key || "") : "");
+      } else {
+        setIdentifyingOutputId(status ? "all" : "");
+      }
+    });
+  }, []);
+
+  // Position & close portaled header output dropdown cleanly above preview (immune to header overflow-x: auto)
+  useEffect(() => {
+    if (!outputMenuOpen) return undefined;
+    const updateMenuPos = () => {
+      const triggerEl = outputDropdownRef.current;
+      if (!triggerEl) return;
+      const rect = triggerEl.getBoundingClientRect();
+      const maxRight = Math.max(8, window.innerWidth - rect.right);
+      const clampedRight = Math.min(maxRight, Math.max(8, window.innerWidth - 310));
+      setOutputMenuPos({
+        top: Math.max(8, Math.round(rect.bottom + 6)),
+        right: Math.round(clampedRight)
+      });
+    };
+    updateMenuPos();
+
+    const onDown = (e) => {
+      const inTrigger = outputDropdownRef.current && outputDropdownRef.current.contains(e.target);
+      const inMenu = outputMenuRef.current && outputMenuRef.current.contains(e.target);
+      if (!inTrigger && !inMenu) {
+        setOutputMenuOpen(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setOutputMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", updateMenuPos);
+    window.addEventListener("scroll", updateMenuPos, true);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", updateMenuPos);
+      window.removeEventListener("scroll", updateMenuPos, true);
+    };
+  }, [outputMenuOpen]);
 
   useEffect(() => {
     if (!window.electronAPI?.onLivePopoutStatusChange) return;
@@ -839,15 +1017,18 @@ export function ProPresenterLiveApp() {
     return undefined;
   }, []);
 
-  // Connect to ProPresenter
+  // Connect to primary ProPresenter endpoint (reused by all outputs sharing this host:port)
   useEffect(() => {
-    const effectiveHost = config.proHost || PROPRESENTER_HOST;
-    const effectivePort = Number(config.proPort) || PROPRESENTER_PORT;
+    const effectiveHost = primaryConnCfg.host || PROPRESENTER_HOST;
+    const effectivePort = Number(primaryConnCfg.port) || PROPRESENTER_PORT;
     const conn = new ProPresenterConnector({
       host: effectiveHost,
       port: effectivePort,
       onStatusChange: (status) => {
         setConnStatus(status);
+      },
+      onVideoTransportChange: (transport) => {
+        setProVideoTransport(transport);
       },
       onSlideChange: ({ text, uuid, slideIndex = -1, nextText }) => {
         const slideKey = `${uuid}::${text}`;
@@ -871,13 +1052,13 @@ export function ProPresenterLiveApp() {
           }
           setCurrentSlideText(text);
           setNextSlideText(nextText || "");
-          safeBroadcast({
+          emitPrimaryBroadcast({
             type: "SLIDE_UPDATE",
             text,
             nextText: nextText || "",
             config: configRef.current,
             motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || "", slideIndex),
-            ...( !uuid && !text ? { hasThemeInfo: true, themeInfo: null } : {} )
+            ...(!uuid && !text ? { hasThemeInfo: true, themeInfo: null } : {})
           });
           return;
         }
@@ -907,7 +1088,7 @@ export function ProPresenterLiveApp() {
               dispatchedEarlyText = true;
               setCurrentSlideText(text);
               setNextSlideText(nextText || "");
-              safeBroadcast({
+              emitPrimaryBroadcast({
                 type: "SLIDE_UPDATE",
                 text,
                 nextText: nextText || "",
@@ -923,7 +1104,7 @@ export function ProPresenterLiveApp() {
             presentationPath: presPath,
             cueUuid: uuid,
             themeSlideUuid: themeUuid,
-            customWorkspaceDir: configRef.current?.customWorkspaceDir || "",
+            customWorkspaceDir: primaryConnCfg.customWorkspaceDir || "",
             proHost: effectiveHost,
             liveText: text
           })
@@ -939,7 +1120,7 @@ export function ProPresenterLiveApp() {
             }
             if (dispatchedEarlyText) {
               if (vKey !== "none") {
-                safeBroadcast({
+                emitPrimaryBroadcast({
                   type: "THEME_UPDATE",
                   themeInfo: nextTheme
                 });
@@ -948,7 +1129,7 @@ export function ProPresenterLiveApp() {
             }
             setCurrentSlideText(text);
             setNextSlideText(nextText || "");
-            safeBroadcast({
+            emitPrimaryBroadcast({
               type: "SLIDE_UPDATE",
               text,
               nextText: nextText || "",
@@ -965,7 +1146,7 @@ export function ProPresenterLiveApp() {
             if (dispatchedEarlyText) return;
             setCurrentSlideText(text);
             setNextSlideText(nextText || "");
-            safeBroadcast({
+            emitPrimaryBroadcast({
               type: "SLIDE_UPDATE",
               text,
               nextText: nextText || "",
@@ -980,24 +1161,13 @@ export function ProPresenterLiveApp() {
           latestLiveTextRef.current = meta.liveText;
         }
         syncSongPresetForMetaImmediate(meta);
-        const screens = meta?.audienceScreens || [];
-        let scrIdx = 0;
-        if (screens.length > 0) {
-          const prefIdx = configRef.current?.propresenterScreenIndex;
-          const prefUuid = defaultScreenUuidRef.current;
-          if (prefIdx >= 0 && prefIdx < screens.length) {
-            scrIdx = prefIdx;
-          } else if (prefUuid) {
-            const found = screens.findIndex((s) => s.uuid === prefUuid);
-            if (found >= 0) scrIdx = found;
-          } else {
-            const mainIdx = screens.findIndex((s) => /\bmain\b/i.test(s.name || ""));
-            scrIdx = mainIdx >= 0 ? mainIdx : 0;
-          }
-        }
-        const lookScr = findMatchingLookScreen(meta?.lookScreens, screens, scrIdx);
-        themeDepsRef.current.themeSlideUuid = extractLookThemeSlideUuid(lookScr);
-        themeDepsRef.current.slideAllowed = lookScr?.slide !== false;
+        const lookInfo = resolveOutputLookScreen(
+          meta,
+          primaryOutputRef.current,
+          defaultScreenUuidRef.current
+        );
+        themeDepsRef.current.themeSlideUuid = lookInfo.themeSlideUuid;
+        themeDepsRef.current.slideAllowed = lookInfo.slideAllowed;
         proMetaRef.current = meta;
         setProMeta(meta);
       },
@@ -1007,35 +1177,24 @@ export function ProPresenterLiveApp() {
     });
 
     connectorRef.current = conn;
+    conn.setSlideVideoActive?.(hasSlideVideoRef.current);
     conn.connect();
 
     return () => {
       conn.disconnect();
     };
-  }, [config.proHost, config.proPort, safeBroadcast, syncSongPresetForMetaImmediate]);
+  }, [primaryConnCfg.host, primaryConnCfg.port, primaryConnCfg.customWorkspaceDir, emitPrimaryBroadcast, syncSongPresetForMetaImmediate]);
 
-  // Pick active ProPresenter Audience Screen index
-  const effectiveProScreenIndex = (() => {
-    const screens = proMeta.audienceScreens || [];
-    if (screens.length === 0) return 0;
-    if (config.propresenterScreenIndex >= 0 && config.propresenterScreenIndex < screens.length) {
-      return config.propresenterScreenIndex;
-    }
-    if (defaultScreenUuid) {
-      const prefIdx = screens.findIndex((s) => s.uuid === defaultScreenUuid);
-      if (prefIdx >= 0) return prefIdx;
-    }
-    const mainIdx = screens.findIndex((s) => /\bmain\b/i.test(s.name || ""));
-    return mainIdx >= 0 ? mainIdx : 0;
-  })();
-
-  const activeLookScreen = findMatchingLookScreen(
-    proMeta.lookScreens,
-    proMeta.audienceScreens,
-    effectiveProScreenIndex
+  // Pick active ProPresenter Audience Screen & Look for the primary preview output
+  const primaryLookInfo = resolveOutputLookScreen(
+    proMeta,
+    primaryOutput,
+    defaultScreenUuid
   );
-  const lookPresentationUuid = extractLookThemeSlideUuid(activeLookScreen);
-  const lookSlideAllowed = activeLookScreen?.slide !== false;
+  const effectiveProScreenIndex = primaryLookInfo.screenIndex;
+  const activeLookScreen = primaryLookInfo.lookScreen;
+  const lookPresentationUuid = primaryLookInfo.themeSlideUuid;
+  const lookSlideAllowed = primaryLookInfo.slideAllowed;
   themeDepsRef.current = {
     presentationPath: proMeta.presentationPath || "",
     themeSlideUuid: lookPresentationUuid,
@@ -1045,8 +1204,8 @@ export function ProPresenterLiveApp() {
   // Live resolve ProPresenter Theme, Layer Transitions & Slide Layout (checks mtimeMs every 450ms)
   useEffect(() => {
     let cancelled = false;
-    const effectiveHost = config.proHost || PROPRESENTER_HOST;
-    const customWorkspaceDir = config.customWorkspaceDir || "";
+    const effectiveHost = primaryConnCfg.host || PROPRESENTER_HOST;
+    const customWorkspaceDir = primaryConnCfg.customWorkspaceDir || "";
 
     const resolveTheme = async () => {
       if (window.electronAPI?.getLayerTransitions) {
@@ -1075,7 +1234,7 @@ export function ProPresenterLiveApp() {
         if (!cancelled && lastThemeVersionRef.current !== "disabled") {
           lastThemeVersionRef.current = "disabled";
           setThemeInfo(null);
-          safeBroadcast({ type: "THEME_UPDATE", themeInfo: null });
+          emitPrimaryBroadcast({ type: "THEME_UPDATE", themeInfo: null });
         }
         return;
       }
@@ -1086,7 +1245,7 @@ export function ProPresenterLiveApp() {
         if (!cancelled && lastThemeVersionRef.current !== "none") {
           lastThemeVersionRef.current = "none";
           setThemeInfo(null);
-          safeBroadcast({ type: "THEME_UPDATE", themeInfo: null });
+          emitPrimaryBroadcast({ type: "THEME_UPDATE", themeInfo: null });
         }
         return;
       }
@@ -1109,7 +1268,7 @@ export function ProPresenterLiveApp() {
       if (vKey !== lastThemeVersionRef.current) {
         lastThemeVersionRef.current = vKey;
         setThemeInfo(resolved || null);
-        safeBroadcast({ type: "THEME_UPDATE", themeInfo: resolved || null });
+        emitPrimaryBroadcast({ type: "THEME_UPDATE", themeInfo: resolved || null });
       }
     };
 
@@ -1125,9 +1284,9 @@ export function ProPresenterLiveApp() {
     proMeta.cueUuid,
     lookPresentationUuid,
     lookSlideAllowed,
-    config.proHost,
-    config.customWorkspaceDir,
-    safeBroadcast
+    primaryConnCfg.host,
+    primaryConnCfg.customWorkspaceDir,
+    emitPrimaryBroadcast
   ]);
 
   // Resolve ProPresenter Media, Video Input, Props & Message Layers directly
@@ -1151,7 +1310,34 @@ export function ProPresenterLiveApp() {
   const displaySlideText = isSlideLayerLive ? currentSlideText : "";
   const hasSlideMedia = isSlideLayerLive && doesThemeHaveSlideMedia(themeInfo);
   const hasSlideVideo = isSlideLayerLive && doesThemeHaveSlideVideo(themeInfo);
+  const hasSlideVideoRef = useRef(hasSlideVideo);
+  hasSlideVideoRef.current = hasSlideVideo;
   const isSlideActive = Boolean(displaySlideText) || hasSlideMedia;
+
+  useEffect(() => {
+    connectorRef.current?.setSlideVideoActive?.(hasSlideVideo);
+  }, [hasSlideVideo]);
+
+  const hasActiveBgVideo = Boolean(
+    showMediaLayer &&
+      activeMedia &&
+      (activeMedia.mediaType === "video" ||
+        isVideoPathOrUrl(activeMedia.sourceFilePath || activeMedia.url))
+  );
+  const fallbackSlideVideoName = hasSlideVideo ? findFirstSlideVideoName(themeInfo) : "";
+  const activeVideoTelemetry = pauseLocalStageForGpu
+    ? remoteVideoTelemetry
+    : localVideoTelemetry;
+  const effectiveVideoPlayback = resolveEffectiveVideoPlayback({
+    proTransport: proVideoTransport,
+    localMediaTelemetry: activeVideoTelemetry.media,
+    localSlideTelemetry: activeVideoTelemetry.slide,
+    activeMedia: showMediaLayer ? activeMedia : null,
+    hasActiveBgVideo,
+    hasSlideVideo,
+    layersMediaActive: showMediaLayer,
+    fallbackSlideVideoName
+  });
 
   // Resolve Motion Lyric clip (pre-rendered WebM or real-time Live Canvas spec) when toggle is ON
   const activeSlideIndexZeroBased =
@@ -1195,20 +1381,48 @@ export function ProPresenterLiveApp() {
   };
 
   useEffect(() => {
-    try {
-      broadcastChannelRef.current?.postMessage({
-        type: "MOTION_CLIP_UPDATE",
-        activeClip: activeMotionClip,
-        nextClip: nextMotionClip
-      });
-    } catch (_) {}
+    emitPrimaryBroadcast({
+      type: "MOTION_CLIP_UPDATE",
+      activeClip: activeMotionClip,
+      nextClip: nextMotionClip
+    });
   }, [
     activeMotionClip?.webmUrl,
     activeMotionClip?.slideId,
     activeMotionClip?.songId,
     activeMotionClip?.slideSpec?.textHash,
-    nextMotionClip?.webmUrl
+    nextMotionClip?.webmUrl,
+    emitPrimaryBroadcast
   ]);
+
+  // Multi-output secondary engine (0 overhead when single output is configured)
+  const {
+    secondaryConnStatusByKey,
+    secondaryScreensByKey,
+    reconnectAllSecondary,
+    clearAllSecondary,
+    resetSuppressedKeys,
+    getSecondaryConnectors,
+    refreshSecondaryAudienceScreens,
+    fetchScreensForEndpoint
+  } = useMultiOutputs({
+    config,
+    primaryOutput,
+    primaryConnKey: primaryConnCfg.connKey,
+    primaryMeta: proMeta,
+    primarySlideText: displaySlideText,
+    primaryNextText: nextSlideText,
+    primaryDefaultScreenUuid: defaultScreenUuid,
+    primaryLayerTransitions: layerTransitions,
+    buildMotionClipStateForSlide,
+    perOutputStateRef,
+    safeBroadcast
+  });
+
+  const audienceScreensByConnKey = {
+    ...secondaryScreensByKey,
+    [primaryConnCfg.connKey]: proMeta.audienceScreens || []
+  };
 
   // Pre-warm media catalog lookup map (metadata only — no GPU video decoders created until playback)
   useEffect(() => {
@@ -1216,8 +1430,8 @@ export function ProPresenterLiveApp() {
     window.electronAPI
       ?.getMediaCatalog?.({
         presentationPath: proMeta.presentationPath,
-        customWorkspaceDir: config.customWorkspaceDir || "",
-        proHost: config.proHost || PROPRESENTER_HOST
+        customWorkspaceDir: primaryConnCfg.customWorkspaceDir || "",
+        proHost: primaryConnCfg.host || PROPRESENTER_HOST
       })
       ?.then((items) => {
         if (cancelled || !Array.isArray(items)) return;
@@ -1236,7 +1450,7 @@ export function ProPresenterLiveApp() {
     return () => {
       cancelled = true;
     };
-  }, [proMeta.presentationPath, config.proHost, config.customWorkspaceDir]);
+  }, [proMeta.presentationPath, primaryConnCfg.host, primaryConnCfg.customWorkspaceDir]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1260,8 +1474,8 @@ export function ProPresenterLiveApp() {
             mediaUuid: proMeta.activeMediaItem.uuid,
             mediaName: proMeta.activeMediaItem.name,
             presentationPath: proMeta.presentationPath,
-            customWorkspaceDir: config.customWorkspaceDir || "",
-            proHost: config.proHost || PROPRESENTER_HOST
+            customWorkspaceDir: primaryConnCfg.customWorkspaceDir || "",
+            proHost: primaryConnCfg.host || PROPRESENTER_HOST
           });
           if (resolved?.fileUrl) {
             resolvedMediaCacheRef.current.set(cacheKey, resolved);
@@ -1269,7 +1483,7 @@ export function ProPresenterLiveApp() {
         }
         resolvedPlaylistMedia = resolved || null;
         thumbUrl = proMeta.activeMediaItem.uuid
-          ? `http://${config.proHost || PROPRESENTER_HOST}:${config.proPort || PROPRESENTER_PORT}/v1/media/${proMeta.activeMediaItem.uuid}/thumbnail?quality=1920`
+          ? `http://${primaryConnCfg.host || PROPRESENTER_HOST}:${primaryConnCfg.port || PROPRESENTER_PORT}/v1/media/${proMeta.activeMediaItem.uuid}/thumbnail?quality=1920`
           : "";
       }
 
@@ -1301,7 +1515,7 @@ export function ProPresenterLiveApp() {
           stageMessage: showMessageOverlay ? proMeta.stageMessage : ""
         };
         layerStateRef.current = payload;
-        safeBroadcast({
+        emitPrimaryBroadcast({
           type: "LAYER_STATE_UPDATE",
           layerState: payload
         });
@@ -1319,12 +1533,12 @@ export function ProPresenterLiveApp() {
     proMeta.presentationPath,
     proMeta.cueUuid,
     proMeta.stageMessage,
-    config.proHost,
-    config.proPort,
-    config.customWorkspaceDir,
+    primaryConnCfg.host,
+    primaryConnCfg.port,
+    primaryConnCfg.customWorkspaceDir,
     themeInfo,
     layerTransitions,
-    safeBroadcast
+    emitPrimaryBroadcast
   ]);
 
   const handleReconnect = () => {
@@ -1332,7 +1546,13 @@ export function ProPresenterLiveApp() {
     lastThemeVersionRef.current = "";
     resetMediaLatchState(mediaLatchRef.current);
     connectorRef.current?.connect();
+    reconnectAllSecondary();
   };
+
+  const handleRefreshAllAudienceScreens = useCallback(() => {
+    connectorRef.current?.refreshAudienceScreens?.();
+    refreshSecondaryAudienceScreens();
+  }, [refreshSecondaryAudienceScreens]);
 
   const handleClearSlide = useCallback(() => {
     slideSyncSeqRef.current++;
@@ -1346,7 +1566,7 @@ export function ProPresenterLiveApp() {
     }
     setThemeInfo(null);
     setCurrentSlideText("");
-    safeBroadcast({
+    emitPrimaryBroadcast({
       type: "SLIDE_UPDATE",
       text: "",
       nextText: "",
@@ -1354,14 +1574,17 @@ export function ProPresenterLiveApp() {
       themeInfo: null,
       motionClipState: { activeClip: null, nextClip: null }
     });
-    if (conn?.clearSlideLayer) {
-      conn.clearSlideLayer().then((ok) => {
-        if (ok && suppressedSlideKeyRef.current === prevKey) {
+    clearAllSecondary();
+
+    const allConnectors = [conn, ...getSecondaryConnectors()].filter(Boolean);
+    if (allConnectors.length > 0) {
+      Promise.allSettled(allConnectors.map((c) => c.clearSlideLayer?.())).then((results) => {
+        if (results[0]?.status === "fulfilled" && results[0].value && suppressedSlideKeyRef.current === prevKey) {
           suppressedSlideKeyRef.current = "";
         }
       });
     }
-  }, [safeBroadcast]);
+  }, [clearAllSecondary, emitPrimaryBroadcast, getSecondaryConnectors]);
 
   const handleToggleAnimation = useCallback(() => {
     setConfig((prev) => ({
@@ -1418,13 +1641,17 @@ export function ProPresenterLiveApp() {
 
   const handlePreviousSlide = useCallback(() => {
     suppressedSlideKeyRef.current = "";
-    connectorRef.current?.triggerPreviousSlide();
-  }, []);
+    resetSuppressedKeys();
+    const allConnectors = [connectorRef.current, ...getSecondaryConnectors()].filter(Boolean);
+    Promise.allSettled(allConnectors.map((c) => c.triggerPreviousSlide?.()));
+  }, [getSecondaryConnectors, resetSuppressedKeys]);
 
   const handleNextSlide = useCallback(() => {
     suppressedSlideKeyRef.current = "";
-    connectorRef.current?.triggerNextSlide();
-  }, []);
+    resetSuppressedKeys();
+    const allConnectors = [connectorRef.current, ...getSecondaryConnectors()].filter(Boolean);
+    Promise.allSettled(allConnectors.map((c) => c.triggerNextSlide?.()));
+  }, [getSecondaryConnectors, resetSuppressedKeys]);
 
   const dispatchShortcutAction = useCallback(
     (action) => {
@@ -1606,7 +1833,66 @@ export function ProPresenterLiveApp() {
     themeInfo?.themeName
   ]);
 
+  const handleIdentifyOutput = useCallback(
+    async (output) => {
+      if (!window.electronAPI?.identifyDisplays || !output) return;
+      try {
+        const payload = buildSingleOutputIdentifyPayload(output, screensList);
+        const res = await window.electronAPI.identifyDisplays(payload);
+        if (res && typeof res === "object") {
+          setIdentifyingOutputId(res.active ? String(res.key || "") : "");
+        } else {
+          setIdentifyingOutputId(res ? String(output.id || "") : "");
+        }
+      } catch (_) {}
+    },
+    [screensList]
+  );
+
+  const handleUpdateOutputsConfig = useCallback(
+    (nextOutputs, nextPrimaryPreviewId) => {
+      const safeList = Array.isArray(nextOutputs) && nextOutputs.length > 0 ? nextOutputs : configuredOutputs;
+      const safePrimaryId = safeList.some((o) => o.id === nextPrimaryPreviewId)
+        ? nextPrimaryPreviewId
+        : safeList.some((o) => o.id === configRef.current?.primaryPreviewOutputId)
+        ? configRef.current.primaryPreviewOutputId
+        : safeList[0].id;
+      const legacyIdx = safeList[0]?.proScreenIndex ?? -1;
+
+      setConfig((prev) => ({
+        ...prev,
+        outputs: safeList,
+        primaryPreviewOutputId: safePrimaryId,
+        propresenterScreenIndex: legacyIdx
+      }));
+
+      if (isProjectorLive && window.electronAPI?.launchOutputs) {
+        const activeList = safeList.filter((o) => o.enabled !== false);
+        if (activeList.length > 0) {
+          window.electronAPI.launchOutputs(activeList);
+        } else {
+          window.electronAPI.closeAllOutputs?.();
+        }
+      }
+    },
+    [configuredOutputs, isProjectorLive]
+  );
+
   const handleToggleProjector = async () => {
+    if (window.electronAPI?.launchOutputs) {
+      if (isProjectorLive) {
+        window.electronAPI.closeAllOutputs?.();
+      } else {
+        const targets = enabledOutputs.length > 0 ? enabledOutputs : [];
+        if (targets.length === 0) {
+          setOutputMenuOpen(true);
+          return;
+        }
+        window.electronAPI.launchOutputs(targets);
+      }
+      return;
+    }
+
     if (window.electronAPI?.launchProjector) {
       if (isProjectorLive) {
         window.electronAPI.closeProjector();
@@ -1616,42 +1902,48 @@ export function ProPresenterLiveApp() {
       return;
     }
 
-    // Web browser fallback
-    if (popupWindowRef.current && !popupWindowRef.current.closed) {
-      popupWindowRef.current.close();
+    // Web browser fallback: support multiple popup windows per enabled output
+    if (popupWindowsMapRef.current.size > 0 || (popupWindowRef.current && !popupWindowRef.current.closed)) {
+      for (const [, win] of popupWindowsMapRef.current.entries()) {
+        try {
+          if (win && !win.closed) win.close();
+        } catch (_) {}
+      }
+      popupWindowsMapRef.current.clear();
+      if (popupWindowRef.current && !popupWindowRef.current.closed) {
+        popupWindowRef.current.close();
+      }
       popupWindowRef.current = null;
       setIsProjectorLive(false);
       return;
     }
 
-    const url = `${window.location.origin}${window.location.pathname}?mode=projector`;
+    const targets = enabledOutputs.length > 0 ? enabledOutputs : [primaryOutput];
     const screens = screenDetailsRef.current?.screens || screensList;
-    let win = null;
-    if (screens && screens.length > 0 && screens[selectedScreenIndex]) {
-      const targetScreen = screens[selectedScreenIndex];
-      const left = targetScreen.availLeft ?? targetScreen.left ?? 0;
-      const top = targetScreen.availTop ?? targetScreen.top ?? 0;
-      const width = targetScreen.availWidth ?? targetScreen.width ?? 1920;
-      const height = targetScreen.availHeight ?? targetScreen.height ?? 1080;
-
-      const windowFeatures = `left=${left},top=${top},width=${width},height=${height},menubar=no,toolbar=no,location=no,status=no,resizable=yes`;
-      win = window.open(url, "LyricProjectorWindow", windowFeatures);
-    } else {
-      win = window.open(
-        url,
-        "LyricProjectorWindow",
-        "width=1920,height=1080,menubar=no,toolbar=no,location=no,status=no"
-      );
+    let openedAny = false;
+    for (const out of targets) {
+      const url = `${window.location.origin}${window.location.pathname}?mode=projector&outputId=${encodeURIComponent(out.id)}`;
+      const { index } = resolveOutputDisplay(out, screens);
+      const targetScreen = screens?.[index];
+      const windowFeatures = targetScreen
+        ? `left=${targetScreen.availLeft ?? targetScreen.left ?? 0},top=${targetScreen.availTop ?? targetScreen.top ?? 0},width=${targetScreen.availWidth ?? targetScreen.width ?? 1920},height=${targetScreen.availHeight ?? targetScreen.height ?? 1080},menubar=no,toolbar=no,location=no,status=no,resizable=yes`
+        : "width=1920,height=1080,menubar=no,toolbar=no,location=no,status=no";
+      const win = window.open(url, `LyricProjectorWindow_${out.id}`, windowFeatures);
+      if (win) {
+        openedAny = true;
+        popupWindowsMapRef.current.set(out.id, win);
+        popupWindowRef.current = win;
+        win.focus();
+        win.addEventListener("beforeunload", () => {
+          popupWindowsMapRef.current.delete(out.id);
+          if (popupWindowsMapRef.current.size === 0) {
+            popupWindowRef.current = null;
+            setIsProjectorLive(false);
+          }
+        });
+      }
     }
-    if (win) {
-      popupWindowRef.current = win;
-      setIsProjectorLive(true);
-      win.focus();
-      win.addEventListener("beforeunload", () => {
-        popupWindowRef.current = null;
-        setIsProjectorLive(false);
-      });
-    }
+    if (openedAny) setIsProjectorLive(true);
   };
 
   const handleToggleLivePopout = () => {
@@ -1698,7 +1990,16 @@ export function ProPresenterLiveApp() {
     }
   };
 
-  const activeScreenLabel = screensList[selectedScreenIndex]?.label || `Layar ${selectedScreenIndex + 1}`;
+  const primaryOutputDisplay = resolveOutputDisplay(primaryOutput, screensList);
+  const activeScreenLabel =
+    enabledOutputs.length > 1
+      ? `${enabledOutputs.length} Output`
+      : enabledOutputs.length === 1
+      ? (() => {
+          const d = resolveOutputDisplay(enabledOutputs[0], screensList);
+          return d.screen?.label || `Layar ${d.index + 1}`;
+        })()
+      : screensList[primaryOutputDisplay.index]?.label || `Belum ada output aktif`;
 
   return (
     <div className={`pro-app-container ${showSettings ? "settings-view" : "live-view"}`}>
@@ -1756,41 +2057,173 @@ export function ProPresenterLiveApp() {
 
           <span className="pro-header-divider" aria-hidden="true" />
 
-          {/* Direct Windows Display Selector + ProPresenter-style Round Live Toggle */}
-          <div className="screen-select-wrap">
-            {screensList.length > 0 ? (
-              <>
-                <select
-                  className="screen-select"
-                  value={selectedScreenIndex}
-                  onChange={(e) => {
-                    const nextIdx = Number(e.target.value);
-                    setSelectedScreenIndex(nextIdx);
-                    if (isProjectorLive && window.electronAPI?.launchProjector) {
-                      window.electronAPI.launchProjector(nextIdx);
-                    }
+          {/* Direct Windows Display & Multi-Output Dropdown + Round Live Toggle */}
+          <div className="screen-select-wrap" ref={outputDropdownRef}>
+            <button
+              type="button"
+              className={`screen-select output-dropdown-trigger ${displayConflicts.hasConflicts ? "has-warning" : ""}`}
+              onClick={() => setOutputMenuOpen((prev) => !prev)}
+              aria-haspopup="menu"
+              aria-expanded={outputMenuOpen}
+              title={
+                displayConflicts.hasConflicts
+                  ? "Ada output aktif memakai layar fisik yang sama — klik untuk cek"
+                  : `Output aktif: ${activeScreenLabel}`
+              }
+            >
+              <span className="output-trigger-label">
+                🖥️ {activeScreenLabel}
+                {displayConflicts.hasConflicts ? " ⚠" : ""}
+              </span>
+              <span className="output-trigger-caret" aria-hidden="true">▾</span>
+            </button>
+
+            {outputMenuOpen &&
+              createPortal(
+                <div
+                  ref={outputMenuRef}
+                  className="output-dropdown-menu"
+                  role="menu"
+                  style={{
+                    position: "fixed",
+                    top: `${outputMenuPos.top}px`,
+                    right: `${outputMenuPos.right}px`,
+                    zIndex: 9999
                   }}
                 >
-                  {screensList.map((screen, idx) => (
-                    <option key={screen.id || idx} value={idx}>
-                      🖥️ {screen.label || `Layar ${idx + 1}`}
-                      {screen.isPrimary ? " [Utama]" : " [Eksternal]"}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  className="btn-secondary"
-                  onClick={handleScanScreens}
-                  title="Muat ulang daftar layar"
-                >
-                  ↻
-                </button>
-              </>
-            ) : (
-              <button className="btn-scan-screens" onClick={handleScanScreens}>
-                🔍 Deteksi Layar
-              </button>
-            )}
+                  <div className="output-dropdown-header">
+                    <span>Daftar Output ({enabledOutputs.length} aktif)</span>
+                  </div>
+
+                  {displayConflicts.hasConflicts && (
+                    <div className="output-dropdown-warning">
+                      ⚠ Lebih dari 1 output aktif memakai layar fisik yang sama.
+                    </div>
+                  )}
+
+                  <div className="output-dropdown-list">
+                    {configuredOutputs.map((out) => {
+                      const disp = resolveOutputDisplay(out, screensList);
+                      const connInfo = getOutputConnectionConfig(out, config);
+                      const connScreens = audienceScreensByConnKey[connInfo.connKey] || [];
+                      const scrObj =
+                        (out.proScreenUuid && connScreens.find((s) => s.uuid === out.proScreenUuid)) ||
+                        (out.proScreenIndex >= 0 && connScreens[out.proScreenIndex]) ||
+                        null;
+                      const conflictWith = displayConflicts.duplicatesByOutputId[out.id] || [];
+
+                      return (
+                        <div
+                          key={out.id}
+                          className={`output-dropdown-item ${out.enabled ? "enabled" : "disabled"} ${conflictWith.length > 0 ? "conflict" : ""}`}
+                        >
+                          <label className="output-dropdown-item-main">
+                            <input
+                              type="checkbox"
+                              checked={out.enabled !== false}
+                              onChange={(e) => {
+                                const nextOutputs = configuredOutputs.map((item) =>
+                                  item.id === out.id ? { ...item, enabled: e.target.checked } : item
+                                );
+                                handleUpdateOutputsConfig(nextOutputs, config.primaryPreviewOutputId);
+                              }}
+                            />
+                            <div className="output-dropdown-item-info">
+                              <div className="output-dropdown-item-title">
+                                <span>{out.name}</span>
+                                {out.id === primaryOutput.id && (
+                                  <span className="output-preview-pill">Preview</span>
+                                )}
+                              </div>
+                              <div className="output-dropdown-item-sub">
+                                {disp.screen?.label || `Layar ${disp.index + 1}`}
+                                {scrObj ? ` • ${scrObj.name}` : ""}
+                                {connInfo.isCustom ? ` • ${connInfo.host}:${connInfo.port}` : ""}
+                              </div>
+                              {conflictWith.length > 0 && (
+                                <div className="output-dropdown-item-warn">
+                                  ⚠ Layar sama dengan: {conflictWith.join(", ")}
+                                </div>
+                              )}
+                            </div>
+                          </label>
+                          <button
+                            type="button"
+                            className={`btn-output-identify ${identifyingOutputId === out.id ? "active" : ""}`}
+                            onClick={() => handleIdentifyOutput(out)}
+                            title={`Tampilkan tanda IDENTIFY di layar ${out.name}`}
+                          >
+                            {identifyingOutputId === out.id ? "Tutup" : "Identify"}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {screensList.length > 0 && configuredOutputs.length === 1 && (
+                    <div className="output-dropdown-quick-screens">
+                      <div className="output-dropdown-subhead">Pilih Layar Fisik</div>
+                      {screensList.map((scr, idx) => {
+                        const active =
+                          (configuredOutputs[0].displayId &&
+                            String(configuredOutputs[0].displayId) === String(scr.id)) ||
+                          (!configuredOutputs[0].displayId &&
+                            configuredOutputs[0].displayIndex === idx);
+                        return (
+                          <button
+                            key={scr.id || idx}
+                            type="button"
+                            className={`output-dropdown-action ${active ? "active" : ""}`}
+                            onClick={() => {
+                              setSelectedScreenIndex(idx);
+                              const nextOutputs = configuredOutputs.map((item, i) =>
+                                i === 0
+                                  ? { ...item, displayId: String(scr.id || ""), displayIndex: idx }
+                                  : item
+                              );
+                              handleUpdateOutputsConfig(nextOutputs, config.primaryPreviewOutputId);
+                              setOutputMenuOpen(false);
+                            }}
+                          >
+                            <span>
+                              {active ? "✓ " : ""}
+                              {scr.label || `Layar ${idx + 1}`}
+                              {scr.isPrimary ? " [Utama]" : " [Eksternal]"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="output-dropdown-divider" />
+
+                  <button
+                    type="button"
+                    className="output-dropdown-action"
+                    onClick={() => {
+                      setOutputMenuOpen(false);
+                      setSettingsInitialTab("connection");
+                      setShowSettings(true);
+                    }}
+                  >
+                    <span>⚙ Atur Multi Output &amp; Koneksi...</span>
+                  </button>
+                </div>,
+                document.body
+              )}
+
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                handleScanScreens();
+                handleRefreshAllAudienceScreens();
+              }}
+              title="Muat ulang daftar layar Windows & Screen ProPresenter"
+            >
+              ↻
+            </button>
 
             <button
               type="button"
@@ -1798,11 +2231,11 @@ export function ProPresenterLiveApp() {
               onClick={handleToggleProjector}
               title={
                 isProjectorLive
-                  ? `Output Aktif (Live) di ${activeScreenLabel} — Klik untuk matikan`
-                  : `Output Non-Aktif — Klik untuk buka Live di ${activeScreenLabel}`
+                  ? `Output Aktif (Live) di ${activeScreenLabel} — Klik untuk matikan semua output`
+                  : `Output Non-Aktif — Klik untuk buka Live (${activeScreenLabel})`
               }
               aria-label={
-                isProjectorLive ? "Matikan layar output live" : `Buka layar output di ${activeScreenLabel}`
+                isProjectorLive ? "Matikan semua layar output live" : `Buka layar output di ${activeScreenLabel}`
               }
             >
               <svg
@@ -1883,6 +2316,17 @@ export function ProPresenterLiveApp() {
           onCheckForUpdates={handleCheckForUpdates}
           onDownloadUpdate={handleDownloadUpdate}
           onQuitAndInstall={handleQuitAndInstall}
+          initialTab={settingsInitialTab}
+          screensList={screensList}
+          audienceScreensByConnKey={audienceScreensByConnKey}
+          primaryConnStatus={connStatus}
+          secondaryConnStatusByKey={secondaryConnStatusByKey}
+          identifyingOutputId={identifyingOutputId}
+          onScanScreens={handleScanScreens}
+          onIdentifyOutput={handleIdentifyOutput}
+          onRefreshAudienceScreens={handleRefreshAllAudienceScreens}
+          onFetchScreensForEndpoint={fetchScreensForEndpoint}
+          onUpdateOutputs={handleUpdateOutputsConfig}
         />
       )}
 
@@ -1922,12 +2366,26 @@ export function ProPresenterLiveApp() {
 
             {proMeta.audienceScreens.length > 0 && (
               <div className="form-group">
-                <label>Ikuti Screen / Device ProPresenter</label>
+                <label>
+                  Ikuti Screen / Look ProPresenter
+                  {configuredOutputs.length > 1 ? ` (${primaryOutput.name})` : ""}
+                </label>
                 <select
                   value={effectiveProScreenIndex}
-                  onChange={(e) =>
-                    setConfig({ ...config, propresenterScreenIndex: Number(e.target.value) })
-                  }
+                  onChange={(e) => {
+                    const nextIdx = Number(e.target.value);
+                    const picked = proMeta.audienceScreens[nextIdx] || null;
+                    const nextOutputs = configuredOutputs.map((out) =>
+                      out.id === primaryOutput.id
+                        ? {
+                            ...out,
+                            proScreenUuid: picked?.uuid || "",
+                            proScreenIndex: nextIdx
+                          }
+                        : out
+                    );
+                    handleUpdateOutputsConfig(nextOutputs, primaryOutput.id);
+                  }}
                 >
                   {proMeta.audienceScreens.map((scr) => (
                     <option key={scr.uuid || scr.index} value={scr.index}>
@@ -2452,6 +2910,7 @@ export function ProPresenterLiveApp() {
                       <MediaLayer
                         media={activeMedia}
                         transition={layerTransitions.media}
+                        onVideoTelemetry={handleLocalMediaTelemetry}
                       />
 
                       {/* Layer 1.5: Isolated Motion Lyric Studio WebM Alpha Overlay (strictly opt-in) */}
@@ -2480,6 +2939,7 @@ export function ProPresenterLiveApp() {
                         isInteractiveCountdown={true}
                         onCountdownPositionChange={handleCountdownPositionChange}
                         onCountdownFontSizeChange={handleCountdownFontSizeChange}
+                        onSlideVideoTelemetry={handleLocalSlideTelemetry}
                       />
 
                       {/* Layer 3: Messages Layer */}
@@ -2497,6 +2957,8 @@ export function ProPresenterLiveApp() {
                   )}
                 </div>
               </div>
+
+              <VideoDurationBar playback={effectiveVideoPlayback} />
 
           {/* Slide Before & After Monitor (Clickable Slide Navigation) */}
           <div className="slide-neighbors-grid">

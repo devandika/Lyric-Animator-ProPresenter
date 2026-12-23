@@ -1,6 +1,7 @@
 import { useState, useEffect, lazy, Suspense } from "react";
 import { ProPresenterLiveApp } from "./components/ProPresenterLiveApp";
 import { ProjectorOutputView } from "./components/ProjectorOutputView";
+import { IdentifyOverlayView } from "./components/IdentifyOverlayView";
 import { MobileRemoteView } from "./components/MobileRemoteView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
@@ -29,6 +30,11 @@ export default function App() {
 
   const urlParams = new URLSearchParams(window.location.search);
   const modeParam = urlParams.get("mode");
+  const outputIdParam = urlParams.get("outputId") || "";
+
+  if (modeParam === "identify") {
+    return <IdentifyOverlayView />;
+  }
 
   if (modeParam === "motion-render-worker") {
     return (
@@ -57,11 +63,11 @@ export default function App() {
   }
 
   if (modeParam === "projector") {
-    return <ProjectorOutputView />;
+    return <ProjectorOutputView outputId={outputIdParam} />;
   }
 
   if (modeParam === "live-popout") {
-    return <ProjectorOutputView isPopout />;
+    return <ProjectorOutputView isPopout outputId={outputIdParam} />;
   }
 
   if (

@@ -82,10 +82,28 @@ describe("appConfig", () => {
     );
 
     const cfg = loadInitialConfig();
-    expect(cfg.configVersion).toBe(8);
+    expect(cfg.configVersion).toBe(9);
     expect(cfg.presetId).toBe(firstValidPreset);
     expect(cfg.durationSeconds).toBe(2.2);
     expect(cfg.animationEnabled).toBe(false);
     expect(cfg.propresenterScreenIndex).toBe(2);
+    expect(cfg.outputs).toHaveLength(1);
+    expect(cfg.outputs[0].proScreenIndex).toBe(2);
+    expect(cfg.primaryPreviewOutputId).toBe(cfg.outputs[0].id);
+  });
+
+  it("loadInitialConfig migrates v8 config into v9 outputs array cleanly", () => {
+    localStorage.setItem(
+      "pro_lyric_config",
+      JSON.stringify({
+        configVersion: 8,
+        propresenterScreenIndex: 1
+      })
+    );
+    const cfg = loadInitialConfig();
+    expect(cfg.configVersion).toBe(9);
+    expect(cfg.outputs).toHaveLength(1);
+    expect(cfg.outputs[0].enabled).toBe(true);
+    expect(cfg.outputs[0].proScreenIndex).toBe(1);
   });
 });

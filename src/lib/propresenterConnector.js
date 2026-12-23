@@ -133,6 +133,7 @@ export class ProPresenterConnector {
     onStatusChange = () => {},
     onSlideChange = () => {},
     onMetaChange = () => {},
+    onVideoTransportChange = () => {},
     onError = () => {}
   } = {}) {
     this.host = host;
@@ -140,15 +141,20 @@ export class ProPresenterConnector {
     this.onStatusChange = onStatusChange;
     this.onSlideChange = onSlideChange;
     this.onMetaChange = onMetaChange;
+    this.onVideoTransportChange = onVideoTransportChange;
     this.onError = onError;
 
     this.pollTimer = null;
     this.presRefreshTimer = null;
     this.streamSyncTimer = null;
+    this.videoTransportTimer = null;
     this.reconnectTimer = null;
     this.streamAbortController = null;
     this.isPolling = false;
     this.isReconcilingSlide = false;
+    this.isFetchingTransport = false;
+    this.hasSlideVideoActive = false;
+    this.lastTransportKey = "";
     this.streamSlideSeq = 0;
     this.streamLayerSeq = 0;
     this.streamMediaSeq = 0;
@@ -230,6 +236,7 @@ export class ProPresenterConnector {
       clearInterval(this.streamSyncTimer);
       this.streamSyncTimer = null;
     }
+    this.stopVideoTransportPolling({ emitClear: true });
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -242,12 +249,99 @@ export class ProPresenterConnector {
     this.pendingActiveMediaRefresh = false;
     this.isFetchingProps = false;
     this.pendingPropsRefresh = false;
+    this.isFetchingTransport = false;
+  }
+
+  emitVideoTransport(payload) {
+    const key = payload
+      ? `${payload.uuid}|${payload.name}|${payload.audioOnly ? 1 : 0}|${payload.isPlaying ? 1 : 0}|${Math.floor(payload.duration || 0)}|${Math.floor((payload.currentTime || 0) * 4)}`
+      : "none";
+    if (key === this.lastTransportKey) return;
+    this.lastTransportKey = key;
+    this.onVideoTransportChange(payload);
+  }
+
+  setSlideVideoActive(active) {
+    const next = Boolean(active);
+    if (this.hasSlideVideoActive === next) return;
+    this.hasSlideVideoActive = next;
+    this.syncVideoTransportPolling(`http://${this.host}:${this.port}`);
+  }
+
+  shouldPollVideoTransport() {
+    if (this.isManualClosed || !this.isConnected) return false;
+    return Boolean(this.latestState?.layersJson?.media || this.hasSlideVideoActive);
+  }
+
+  stopVideoTransportPolling({ emitClear = false } = {}) {
+    if (this.videoTransportTimer) {
+      clearInterval(this.videoTransportTimer);
+      this.videoTransportTimer = null;
+    }
+    if (emitClear) {
+      this.emitVideoTransport(null);
+    }
+  }
+
+  pollVideoTransportOnce(baseUrl) {
+    if (this.isFetchingTransport || !this.shouldPollVideoTransport()) return;
+    this.isFetchingTransport = true;
+    Promise.allSettled([
+      fetchJsonWithTimeout(`${baseUrl}/v1/transport/presentation/current`, 700),
+      fetchJsonWithTimeout(`${baseUrl}/v1/transport/presentation/time`, 700)
+    ])
+      .then(([currRes, timeRes]) => {
+        if (!this.shouldPollVideoTransport()) return;
+        if (currRes.status !== "fulfilled" || !currRes.value) return;
+        const curr = currRes.value;
+        const rawTimeVal = timeRes.status === "fulfilled" ? timeRes.value : 0;
+        const parsedTime =
+          typeof rawTimeVal === "number"
+            ? rawTimeVal
+            : typeof rawTimeVal?.time === "number"
+            ? rawTimeVal.time
+            : Number(rawTimeVal);
+        const duration = Number(curr?.duration);
+        this.emitVideoTransport({
+          uuid: String(curr?.uuid || "").toLowerCase(),
+          name: String(curr?.name || "").trim(),
+          artist: String(curr?.artist || "").trim(),
+          audioOnly: Boolean(curr?.audio_only),
+          isPlaying: Boolean(curr?.is_playing),
+          duration: Number.isFinite(duration) ? duration : 0,
+          currentTime: Number.isFinite(parsedTime) ? Math.max(0, parsedTime) : 0,
+          updatedAt: Date.now()
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.isFetchingTransport = false;
+      });
+  }
+
+  syncVideoTransportPolling(baseUrl) {
+    if (!this.shouldPollVideoTransport()) {
+      this.stopVideoTransportPolling({ emitClear: true });
+      return;
+    }
+    if (this.videoTransportTimer) return;
+    this.pollVideoTransportOnce(baseUrl);
+    this.videoTransportTimer = setInterval(() => {
+      if (!this.shouldPollVideoTransport()) {
+        this.stopVideoTransportPolling({ emitClear: true });
+        return;
+      }
+      this.pollVideoTransportOnce(baseUrl);
+    }, 250);
   }
 
   setConnected(status, message = "") {
     if (this.isConnected === status && this._lastMsg === message) return;
     this._lastMsg = message;
     this.isConnected = status;
+    if (!status) {
+      this.stopVideoTransportPolling({ emitClear: true });
+    }
     this.onStatusChange({
       connected: status,
       message,
@@ -268,8 +362,8 @@ export class ProPresenterConnector {
     this.presentationSlides = flattenPresentationSlides(pres);
   }
 
-  ensureAudienceScreensAsync(baseUrl) {
-    if (this.audienceScreens.length > 0 || this.isFetchingScreens) return;
+  ensureAudienceScreensAsync(baseUrl, { force = false } = {}) {
+    if ((!force && this.audienceScreens.length > 0) || this.isFetchingScreens) return;
     this.isFetchingScreens = true;
     fetchJsonWithTimeout(`${baseUrl}/v1/status/screens`, 2500)
       .then((screensJson) => {
@@ -291,6 +385,11 @@ export class ProPresenterConnector {
       .finally(() => {
         this.isFetchingScreens = false;
       });
+  }
+
+  refreshAudienceScreens() {
+    const baseUrl = `http://${this.host}:${this.port}`;
+    this.ensureAudienceScreensAsync(baseUrl, { force: true });
   }
 
   refreshPresentationAsync(baseUrl) {
@@ -494,6 +593,7 @@ export class ProPresenterConnector {
     }
 
     this.ensureAudienceScreensAsync(baseUrl);
+    this.syncVideoTransportPolling(baseUrl);
 
     if (!skipAsyncPresRefresh) {
       const needsPresRefresh =

@@ -23,6 +23,11 @@ import {
   isVersionSkipped,
   normalizeVersion
 } from "../lib/updateManager";
+import {
+  findDuplicateDisplayConflicts,
+  getOutputConnectionConfig,
+  resolveOutputDisplay
+} from "../lib/outputRouter";
 
 function VMixStepper({
   value,
@@ -264,11 +269,23 @@ export function SettingsView({
   updateState,
   onCheckForUpdates,
   onDownloadUpdate,
-  onQuitAndInstall
+  onQuitAndInstall,
+  initialTab = "connection",
+  screensList = [],
+  audienceScreensByConnKey = {},
+  primaryConnStatus = null,
+  secondaryConnStatusByKey = {},
+  identifyingOutputId = "",
+  onScanScreens = () => {},
+  onIdentifyOutput = () => {},
+  onRefreshAudienceScreens = () => {},
+  onFetchScreensForEndpoint = async () => [],
+  onUpdateOutputs = null
 }) {
-  const [activeTab, setActiveTab] = useState("connection");
+  const [activeTab, setActiveTab] = useState(initialTab || "connection");
   const [recordingId, setRecordingId] = useState(null);
   const [notice, setNotice] = useState("");
+  const [outputTestStatusById, setOutputTestStatusById] = useState({});
 
   // Connection & Auto-Discovery State
   const [discoveredDevices, setDiscoveredDevices] = useState([]);
@@ -516,6 +533,94 @@ export function SettingsView({
   const animList = Object.values(customAnims);
   const effectList = Object.values(customEffects);
 
+  const outputs = Array.isArray(config.outputs) ? config.outputs : [];
+  const enabledOutputsCount = outputs.filter((o) => o?.enabled !== false).length;
+  const outputDisplayConflicts = findDuplicateDisplayConflicts(outputs, screensList);
+
+  const commitOutputs = (nextOutputs, nextPrimaryId = config.primaryPreviewOutputId) => {
+    if (onUpdateOutputs) {
+      onUpdateOutputs(nextOutputs, nextPrimaryId);
+    } else {
+      onUpdateConfig({
+        ...config,
+        outputs: nextOutputs,
+        primaryPreviewOutputId: nextPrimaryId
+      });
+    }
+  };
+
+  const handleAddOutput = () => {
+    const nextIdx = outputs.length + 1;
+    const defaultDispIdx = screensList.length > outputs.length ? outputs.length : Math.max(0, screensList.length - 1);
+    const defaultScr = screensList[defaultDispIdx];
+    const newOut = {
+      id: `output-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: `Output ${nextIdx}`,
+      enabled: true,
+      displayId: defaultScr?.id !== undefined ? String(defaultScr.id) : "",
+      displayIndex: defaultDispIdx,
+      connectionMode: "primary",
+      proHost: "",
+      proPort: Number(config.proPort) || 50001,
+      customWorkspaceDir: "",
+      proScreenUuid: "",
+      proScreenIndex: -1
+    };
+    commitOutputs([...outputs, newOut], config.primaryPreviewOutputId || newOut.id);
+    setNotice(`Output "${newOut.name}" ditambahkan.`);
+  };
+
+  const handlePatchOutput = (id, patch) => {
+    const next = outputs.map((o) => (o.id === id ? { ...o, ...patch } : o));
+    commitOutputs(next, config.primaryPreviewOutputId);
+  };
+
+  const handleRemoveOutput = (id) => {
+    if (outputs.length <= 1) return;
+    const next = outputs.filter((o) => o.id !== id);
+    const nextPrimary =
+      config.primaryPreviewOutputId === id ? next[0].id : config.primaryPreviewOutputId;
+    commitOutputs(next, nextPrimary);
+    setNotice("Output dihapus.");
+  };
+
+  const handleTestOutputConn = async (out) => {
+    const connCfg = getOutputConnectionConfig(out, config);
+    setOutputTestStatusById((prev) => ({
+      ...prev,
+      [out.id]: { testing: true, message: "Menguji koneksi..." }
+    }));
+    try {
+      const res = await window.electronAPI?.testProPresenterConnection?.({
+        host: connCfg.host,
+        port: Number(connCfg.port)
+      });
+      if (res?.online) {
+        const fetched = await onFetchScreensForEndpoint(connCfg.host, connCfg.port);
+        setOutputTestStatusById((prev) => ({
+          ...prev,
+          [out.id]: {
+            success: true,
+            message: `Terhubung ke ${res.name || "ProPresenter"} (${fetched.length} screen)`
+          }
+        }));
+      } else {
+        setOutputTestStatusById((prev) => ({
+          ...prev,
+          [out.id]: {
+            success: false,
+            message: `Tidak dapat terhubung ke ${connCfg.host}:${connCfg.port}`
+          }
+        }));
+      }
+    } catch (err) {
+      setOutputTestStatusById((prev) => ({
+        ...prev,
+        [out.id]: { success: false, message: `Error: ${err.message}` }
+      }));
+    }
+  };
+
   return (
     <div className="settings-page">
       {/* Top Bar with Clean Header & Return Button */}
@@ -723,6 +828,310 @@ export function SettingsView({
                   </div>
                 )}
               </div>
+            </div>
+          </section>
+        )}
+
+        {activeTab === "connection" && (
+          <section className="card settings-card multi-output-section">
+            <div className="settings-card-head">
+              <div>
+                <h3 className="card-title" style={{ margin: 0 }}>
+                  Multi-Output &amp; Configure Screen ProPresenter
+                </h3>
+                <p className="col-desc" style={{ margin: "4px 0 0" }}>
+                  Atur tiap output sesuai layar Windows dan Screen/Look di ProPresenter. Semua output aktif akan menyala bersamaan saat Live.
+                </p>
+              </div>
+              <div className="multi-output-head-actions">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    onScanScreens();
+                    onRefreshAudienceScreens();
+                  }}
+                >
+                  ↻ Scan Layar
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={handleAddOutput}
+                >
+                  + Tambah Output
+                </button>
+              </div>
+            </div>
+
+            {outputDisplayConflicts.hasConflicts && (
+              <div className="multi-output-warning">
+                ⚠ Peringatan: Ada lebih dari 1 output aktif yang diarahkan ke layar fisik yang sama. Keduanya tetap bisa dijalankan, tetapi akan bertumpuk di monitor tersebut.
+              </div>
+            )}
+
+            {enabledOutputsCount > 2 && (
+              <div className="multi-output-info">
+                ℹ {enabledOutputsCount} output aktif bersamaan. Pada laptop / iGPU, pastikan performa video tetap stabil saat Live.
+              </div>
+            )}
+
+            <div className="multi-output-list">
+              {outputs.map((out) => {
+                const disp = resolveOutputDisplay(out, screensList);
+                const connCfg = getOutputConnectionConfig(out, config);
+                const connScreens = audienceScreensByConnKey[connCfg.connKey] || [];
+                const conflictWith = outputDisplayConflicts.duplicatesByOutputId[out.id] || [];
+                const testState = outputTestStatusById[out.id];
+                const connStatus = connCfg.isCustom
+                  ? secondaryConnStatusByKey[connCfg.connKey]
+                  : primaryConnStatus;
+                const isPrimaryPreview = out.id === (config.primaryPreviewOutputId || outputs[0]?.id);
+                const selectedScreenValue = out.proScreenUuid
+                  ? `uuid:${out.proScreenUuid}`
+                  : out.proScreenIndex >= 0
+                  ? `idx:${out.proScreenIndex}`
+                  : "auto";
+
+                return (
+                  <div
+                    key={out.id}
+                    className={`multi-output-card ${out.enabled === false ? "disabled" : ""} ${conflictWith.length > 0 ? "conflict" : ""}`}
+                  >
+                    <div className="multi-output-card-head">
+                      <label className="multi-output-enable">
+                        <input
+                          type="checkbox"
+                          checked={out.enabled !== false}
+                          onChange={(e) => handlePatchOutput(out.id, { enabled: e.target.checked })}
+                        />
+                        <span>Aktif</span>
+                      </label>
+
+                      <input
+                        type="text"
+                        className="input-text multi-output-name"
+                        value={out.name}
+                        onChange={(e) => handlePatchOutput(out.id, { name: e.target.value })}
+                        placeholder="Nama Output (mis. Proyektor Utama / Livestream)"
+                      />
+
+                      <label className="multi-output-preview-radio" title="Output ini ditampilkan di Live Program Preview">
+                        <input
+                          type="radio"
+                          name="primaryPreviewOutput"
+                          checked={isPrimaryPreview}
+                          onChange={() => commitOutputs(outputs, out.id)}
+                        />
+                        <span>Preview Utama</span>
+                      </label>
+
+                      <button
+                        type="button"
+                        className={`btn-secondary ${identifyingOutputId === out.id ? "identify-active" : ""}`}
+                        onClick={() => onIdentifyOutput(out)}
+                        title={`Tampilkan tanda IDENTIFY di layar ${out.name}`}
+                      >
+                        {identifyingOutputId === out.id ? "Tutup Identify" : "Identify"}
+                      </button>
+
+                      {outputs.length > 1 && (
+                        <button
+                          type="button"
+                          className="btn-secondary btn-danger-subtle"
+                          onClick={() => handleRemoveOutput(out.id)}
+                          title="Hapus output"
+                        >
+                          Hapus
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="multi-output-grid">
+                      <div className="form-group">
+                        <label>Layar Fisik (Resolusi Windows)</label>
+                        <select
+                          value={
+                            disp.screen?.id !== undefined
+                              ? `id:${disp.screen.id}`
+                              : `idx:${disp.index}`
+                          }
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val.startsWith("id:")) {
+                              const targetId = val.slice(3);
+                              const foundIdx = screensList.findIndex(
+                                (s) => String(s?.id) === targetId
+                              );
+                              handlePatchOutput(out.id, {
+                                displayId: targetId,
+                                displayIndex: foundIdx >= 0 ? foundIdx : disp.index
+                              });
+                            } else {
+                              const nextIdx = parseInt(val.slice(4), 10) || 0;
+                              handlePatchOutput(out.id, {
+                                displayId: screensList[nextIdx]?.id !== undefined ? String(screensList[nextIdx].id) : "",
+                                displayIndex: nextIdx
+                              });
+                            }
+                          }}
+                        >
+                          {screensList.length > 0 ? (
+                            screensList.map((scr, idx) => (
+                              <option
+                                key={scr.id || idx}
+                                value={scr.id !== undefined ? `id:${scr.id}` : `idx:${idx}`}
+                              >
+                                {scr.label || `Layar ${idx + 1}`}
+                                {scr.isPrimary ? " [Utama]" : " [Eksternal]"}
+                              </option>
+                            ))
+                          ) : (
+                            <option value={`idx:${disp.index}`}>
+                              Layar {disp.index + 1} (Klik Scan Layar)
+                            </option>
+                          )}
+                        </select>
+                        {conflictWith.length > 0 && (
+                          <span className="multi-output-field-warn">
+                            ⚠ Layar sama dengan: {conflictWith.join(", ")}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="form-group">
+                        <label>Sumber Koneksi ProPresenter</label>
+                        <select
+                          value={out.connectionMode === "custom" ? "custom" : "primary"}
+                          onChange={(e) => {
+                            const mode = e.target.value === "custom" ? "custom" : "primary";
+                            handlePatchOutput(out.id, {
+                              connectionMode: mode,
+                              proHost: mode === "custom" ? out.proHost || config.proHost || "127.0.0.1" : "",
+                              proPort: mode === "custom" ? out.proPort || config.proPort || 50001 : 50001,
+                              proScreenUuid: "",
+                              proScreenIndex: -1
+                            });
+                          }}
+                        >
+                          <option value="primary">
+                            Koneksi Utama ({config.proHost || "127.0.0.1"}:{config.proPort || 50001})
+                          </option>
+                          <option value="custom">Koneksi Kustom (Host:Port berbeda)</option>
+                        </select>
+                        {connStatus && (
+                          <span className={`multi-output-conn-badge ${connStatus.connected ? "ok" : "off"}`}>
+                            {connStatus.connected ? "● Terhubung" : "○ Menunggu"} ({connCfg.host}:{connCfg.port})
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="form-group">
+                        <label>Configure Screen / Look ProPresenter</label>
+                        <div style={{ display: "flex", gap: "6px" }}>
+                          <select
+                            style={{ flex: 1 }}
+                            value={selectedScreenValue}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === "auto") {
+                                handlePatchOutput(out.id, { proScreenUuid: "", proScreenIndex: -1 });
+                              } else if (val.startsWith("uuid:")) {
+                                const targetUuid = val.slice(5);
+                                const idx = connScreens.findIndex((s) => s.uuid === targetUuid);
+                                handlePatchOutput(out.id, {
+                                  proScreenUuid: targetUuid,
+                                  proScreenIndex: idx >= 0 ? idx : -1
+                                });
+                              } else if (val.startsWith("idx:")) {
+                                const idx = parseInt(val.slice(4), 10);
+                                handlePatchOutput(out.id, {
+                                  proScreenUuid: connScreens[idx]?.uuid || "",
+                                  proScreenIndex: Number.isInteger(idx) ? idx : -1
+                                });
+                              }
+                            }}
+                          >
+                            <option value="auto">Otomatis (Default / Main)</option>
+                            {connScreens.map((scr) => (
+                              <option
+                                key={scr.uuid || scr.index}
+                                value={scr.uuid ? `uuid:${scr.uuid}` : `idx:${scr.index}`}
+                              >
+                                {scr.name} ({scr.width}x{scr.height})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => onFetchScreensForEndpoint(connCfg.host, connCfg.port)}
+                            title="Ambil ulang daftar Audience Screen dari ProPresenter"
+                          >
+                            ↻
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {out.connectionMode === "custom" && (
+                      <div className="multi-output-custom-conn">
+                        <div className="form-group flex-2">
+                          <label>Host / IP Kustom</label>
+                          <input
+                            type="text"
+                            className="input-text"
+                            value={out.proHost || ""}
+                            onChange={(e) => handlePatchOutput(out.id, { proHost: e.target.value })}
+                            placeholder="192.168.1.xxx"
+                          />
+                        </div>
+                        <div className="form-group flex-1">
+                          <label>Port</label>
+                          <input
+                            type="number"
+                            className="input-text"
+                            value={out.proPort || 50001}
+                            onChange={(e) =>
+                              handlePatchOutput(out.id, {
+                                proPort: parseInt(e.target.value, 10) || 50001
+                              })
+                            }
+                          />
+                        </div>
+                        <div className="form-group flex-2">
+                          <label>Folder Workspace (Opsional)</label>
+                          <input
+                            type="text"
+                            className="input-text"
+                            value={out.customWorkspaceDir || ""}
+                            onChange={(e) =>
+                              handlePatchOutput(out.id, { customWorkspaceDir: e.target.value })
+                            }
+                            placeholder="Otomatis / \\\\PC\\ProPresenter"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => handleTestOutputConn(out)}
+                          disabled={Boolean(testState?.testing)}
+                          style={{ alignSelf: "flex-end", height: "36px" }}
+                        >
+                          {testState?.testing ? "Menguji..." : "Uji Koneksi"}
+                        </button>
+                        {testState?.message && (
+                          <div
+                            className={`multi-output-test-msg ${testState.success ? "ok" : "err"}`}
+                          >
+                            {testState.message}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}

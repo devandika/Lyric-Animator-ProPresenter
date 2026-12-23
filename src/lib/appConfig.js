@@ -6,6 +6,11 @@ import {
   sanitizeQuickPresets,
   sanitizeShortcuts
 } from "./shortcutConfig";
+import {
+  DEFAULT_OUTPUT_ID,
+  createDefaultOutput,
+  sanitizeOutputs
+} from "./outputRouter";
 
 export const VALID_PRESET_IDS = new Set(Object.keys(ANIMATION_PRESETS));
 
@@ -23,7 +28,7 @@ export function sanitizeFavoriteIds(raw, validSet) {
 }
 
 export const DEFAULT_CONFIG = {
-  configVersion: 8,
+  configVersion: 9,
   proHost: "127.0.0.1",
   proPort: 50001,
   customWorkspaceDir: "",
@@ -38,7 +43,9 @@ export const DEFAULT_CONFIG = {
   smartScriptureEnabled: true,
   favoritePresets: [],
   favoriteEffects: [],
-  propresenterScreenIndex: -1, // -1 = auto-detect from ProPresenter SelectedPreviewScreenID / Main
+  propresenterScreenIndex: -1, // legacy fallback; synced with outputs[0].proScreenIndex
+  outputs: [createDefaultOutput()],
+  primaryPreviewOutputId: DEFAULT_OUTPUT_ID,
   shortcuts: { ...DEFAULT_SHORTCUTS },
   quickPresets: DEFAULT_QUICK_PRESETS.map((qp) => ({ ...qp })),
   countdownOverlay: {
@@ -71,10 +78,13 @@ export const DEFAULT_CONFIG = {
  */
 export function sanitizeConfigObject(parsed) {
   if (!parsed || typeof parsed !== "object") {
-    return { ...DEFAULT_CONFIG };
+    return {
+      ...DEFAULT_CONFIG,
+      outputs: [createDefaultOutput()]
+    };
   }
 
-  if (parsed.configVersion === 8 || !("configVersion" in parsed)) {
+  if (parsed.configVersion === 9 || parsed.configVersion === 8 || !("configVersion" in parsed)) {
     const durationSec =
       typeof parsed?.durationSeconds === "number" &&
       parsed.durationSeconds >= 0.5 &&
@@ -82,16 +92,26 @@ export function sanitizeConfigObject(parsed) {
         ? parsed.durationSeconds
         : DEFAULT_CONFIG.durationSeconds;
 
+    const legacyScreenIdx =
+      typeof parsed?.propresenterScreenIndex === "number" ? parsed.propresenterScreenIndex : -1;
+    const outputs = sanitizeOutputs(parsed?.outputs, legacyScreenIdx);
+    const primaryPreviewOutputId = outputs.some((o) => o.id === parsed?.primaryPreviewOutputId)
+      ? parsed.primaryPreviewOutputId
+      : outputs[0].id;
+
     return {
       ...DEFAULT_CONFIG,
       ...parsed,
-      configVersion: 8,
+      configVersion: 9,
       proHost: typeof parsed?.proHost === "string" ? parsed.proHost : DEFAULT_CONFIG.proHost,
       proPort: typeof parsed?.proPort === "number" ? parsed.proPort : DEFAULT_CONFIG.proPort,
       customWorkspaceDir:
         typeof parsed?.customWorkspaceDir === "string"
           ? parsed.customWorkspaceDir.trim()
           : DEFAULT_CONFIG.customWorkspaceDir,
+      propresenterScreenIndex: legacyScreenIdx,
+      outputs,
+      primaryPreviewOutputId,
       durationSeconds: durationSec,
       countdownOverlay:
         parsed?.countdownOverlay && typeof parsed.countdownOverlay === "object"
@@ -146,13 +166,19 @@ export function sanitizeConfigObject(parsed) {
       ? parsed.durationSeconds
       : DEFAULT_CONFIG.durationSeconds;
 
+  const migratedScreenIdx =
+    typeof parsed?.propresenterScreenIndex === "number" ? parsed.propresenterScreenIndex : -1;
+  const migratedOutputs = sanitizeOutputs(parsed?.outputs, migratedScreenIdx);
+
   return {
     ...DEFAULT_CONFIG,
+    configVersion: 9,
     presetId: VALID_PRESET_IDS.has(parsed?.presetId) ? parsed.presetId : DEFAULT_CONFIG.presetId,
     durationSeconds: migratedSec,
     animationEnabled: parsed?.animationEnabled !== false,
-    propresenterScreenIndex:
-      typeof parsed?.propresenterScreenIndex === "number" ? parsed.propresenterScreenIndex : -1
+    propresenterScreenIndex: migratedScreenIdx,
+    outputs: migratedOutputs,
+    primaryPreviewOutputId: migratedOutputs[0].id
   };
 }
 

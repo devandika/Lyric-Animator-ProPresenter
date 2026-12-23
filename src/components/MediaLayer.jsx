@@ -5,6 +5,7 @@ import {
   DEFAULT_PROPRESENTER_TRANSITION,
   isCutTransition
 } from "../lib/propresenterTransitions";
+import { extractVideoDisplayName } from "../lib/videoPlaybackState";
 
 const TRANSITION_EASING = "cubic-bezier(0.37, 0, 0.63, 1)";
 const RAPID_SWITCH_WINDOW_MS = 750;
@@ -34,7 +35,7 @@ function releaseVideoElement(videoEl) {
   } catch (_) {}
 }
 
-function MediaSlotItem({ slot, onReady, onSettled }) {
+function MediaSlotItem({ slot, onReady, onSettled, onVideoTelemetry = null }) {
   const slotRef = useRef(null);
   const mediaElRef = useRef(null);
   const activeAnimRef = useRef(null);
@@ -42,8 +43,12 @@ function MediaSlotItem({ slot, onReady, onSettled }) {
   const animPhaseStartedRef = useRef("");
   const transitionRef = useRef(slot.transition);
   const hasIncomingOverlayRef = useRef(slot.hasIncomingOverlay);
+  const onVideoTelemetryRef = useRef(onVideoTelemetry);
+  const mediaMetaRef = useRef(slot.media);
   transitionRef.current = slot.transition;
   hasIncomingOverlayRef.current = slot.hasIncomingOverlay;
+  onVideoTelemetryRef.current = onVideoTelemetry;
+  mediaMetaRef.current = slot.media;
 
   // Reset thumbnail fallback whenever the source media URL changes
   useEffect(() => {
@@ -103,6 +108,38 @@ function MediaSlotItem({ slot, onReady, onSettled }) {
 
     return () => clearTimeout(watchdog);
   }, [slot.phase, effectiveType, effectiveUrl]);
+
+  // Read-only throttled playback telemetry for active entering/settled video slot (no setState)
+  const isTelemetrySlotActive =
+    effectiveType === "video" && (slot.phase === "settled" || slot.phase === "entering");
+  useEffect(() => {
+    if (!isTelemetrySlotActive) return undefined;
+    const videoEl = mediaElRef.current;
+    if (!videoEl || typeof onVideoTelemetryRef.current !== "function") return undefined;
+
+    const emit = () => {
+      if (!videoEl.isConnected || typeof onVideoTelemetryRef.current !== "function") return;
+      const meta = mediaMetaRef.current;
+      onVideoTelemetryRef.current({
+        name: extractVideoDisplayName(meta),
+        sourceFilePath: meta?.sourceFilePath || "",
+        url: effectiveUrl,
+        currentTime: Number(videoEl.currentTime) || 0,
+        duration: Number.isFinite(videoEl.duration) ? videoEl.duration : 0,
+        isPlaying: !videoEl.paused && !videoEl.ended,
+        updatedAt: Date.now()
+      });
+    };
+
+    emit();
+    const timer = setInterval(emit, 250);
+    const events = ["loadedmetadata", "durationchange", "play", "pause", "ended", "seeked"];
+    events.forEach((ev) => videoEl.addEventListener(ev, emit));
+    return () => {
+      clearInterval(timer);
+      events.forEach((ev) => videoEl.removeEventListener(ev, emit));
+    };
+  }, [isTelemetrySlotActive, effectiveUrl]);
 
   // Strict readiness check: only mark ready when image is complete OR video readyState >= 2
   useLayoutEffect(() => {
@@ -412,12 +449,14 @@ function MediaSlotItem({ slot, onReady, onSettled }) {
  * Releases inactive video decoders immediately on exit so laptops/iGPUs never exhaust
  * concurrent hardware video decode sessions (preventing frame-0 video freezes).
  */
-export function MediaLayer({ media = null, transition = null }) {
+export function MediaLayer({ media = null, transition = null, onVideoTelemetry = null }) {
   const [slots, setSlots] = useState([]);
   const seqRef = useRef(0);
   const useOrderRef = useRef(0);
   const lastKeyRef = useRef("");
   const lastSwitchAtRef = useRef(0);
+  const onVideoTelemetryRef = useRef(onVideoTelemetry);
+  onVideoTelemetryRef.current = onVideoTelemetry;
 
   useEffect(() => {
     const nextKey = getMediaKey(media);
@@ -564,6 +603,20 @@ export function MediaLayer({ media = null, transition = null }) {
     });
   }, []);
 
+  const hasActiveVideoSlot = slots.some(
+    (s) =>
+      (s.phase === "settled" || s.phase === "entering") &&
+      (s.media?.mediaType || "video") === "video"
+  );
+
+  useEffect(() => {
+    if (!hasActiveVideoSlot) {
+      onVideoTelemetryRef.current?.(null);
+    }
+  }, [hasActiveVideoSlot]);
+
+  useEffect(() => () => onVideoTelemetryRef.current?.(null), []);
+
   if (slots.length === 0) return null;
 
   return (
@@ -583,6 +636,7 @@ export function MediaLayer({ media = null, transition = null }) {
           slot={slot}
           onReady={handleSlotReady}
           onSettled={handleSlotSettled}
+          onVideoTelemetry={onVideoTelemetry}
         />
       ))}
     </div>
