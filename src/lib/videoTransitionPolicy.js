@@ -105,3 +105,26 @@ export function resolveSlideTransitionPolicy({
     source: rawTrSource || DEFAULT_PROPRESENTER_TRANSITION.source
   };
 }
+
+/**
+ * Decides whether a slide-embedded <video> must seek back to 00:00 when becoming visible.
+ * - After Clear Slide / hide (parked) or rapid re-entry while fading out (exiting), BOTH looping
+ *   and one-shot slide videos restart from 00:00.
+ * - If already rewound while parked, skip redundant seek to prevent v2.3.20 double-restart.
+ * - A looping video staying continuously visible across consecutive lyric slides keeps playing seamlessly.
+ */
+export function shouldSeekSlideVideoToStart({
+  alreadyResetOnPark = false,
+  wasHidden = false,
+  reenteredFromExit = false,
+  cueOrSourceChanged = false,
+  isLoop = false,
+  isEnded = false,
+  isSeekable = true
+} = {}) {
+  if (!isSeekable) return false;
+  if (alreadyResetOnPark) return Boolean(isEnded);
+  if (wasHidden || reenteredFromExit) return true;
+  if (!isLoop && cueOrSourceChanged) return true;
+  return false;
+}

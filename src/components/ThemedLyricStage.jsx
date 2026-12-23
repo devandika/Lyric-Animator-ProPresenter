@@ -5,7 +5,10 @@ import {
   DEFAULT_PROPRESENTER_TRANSITION,
   isCutTransition
 } from "../lib/propresenterTransitions";
-import { resolveSlideTransitionPolicy } from "../lib/videoTransitionPolicy";
+import {
+  resolveSlideTransitionPolicy,
+  shouldSeekSlideVideoToStart
+} from "../lib/videoTransitionPolicy";
 
 const MAX_WARM_SLIDE_VIDEOS = 2;
 const EMPTY_PREWARM_ELEMENTS = [];
@@ -860,6 +863,7 @@ export function SlideBackdropFadeItem({ item, onExited }) {
         slideTransition={item.transition}
         allowSrcUpgrade={item.phase === "parked" || Boolean(item.upgradeSrcOnWake)}
         resetToStartOnHide={Boolean(item.isVideo)}
+        reenterToken={item.playToken || 0}
       />
     </div>
   );
@@ -1093,7 +1097,8 @@ export function ProPresenterShapeLayer({
   animationEnabled = true,
   slideTransition = null,
   allowSrcUpgrade = false,
-  resetToStartOnHide = false
+  resetToStartOnHide = false,
+  reenterToken = 0
 }) {
   const videoRef = useRef(null);
   const [endedCleared, setEndedCleared] = useState(false);
@@ -1118,6 +1123,7 @@ export function ProPresenterShapeLayer({
   const lastPlayTriggerRef = useRef({ triggerKey, sourceIdentity, visible });
   const wasResetOnParkRef = useRef(false);
   const pendingLoopRestartRef = useRef(false);
+  const prevReenterTokenRef = useRef(reenterToken);
 
   if (prevSourceIdentityRef.current !== sourceIdentity) {
     prevSourceIdentityRef.current = sourceIdentity;
@@ -1176,17 +1182,23 @@ export function ProPresenterShapeLayer({
       const prev = lastPlayTriggerRef.current;
       const alreadyResetOnPark = wasResetOnParkRef.current;
       wasResetOnParkRef.current = false;
-      const shouldRestart =
-        !alreadyResetOnPark &&
-        (prev.visible === false ||
-          prev.triggerKey !== triggerKey ||
-          prev.sourceIdentity !== sourceIdentity);
+      const reenteredFromExit = reenterToken !== prevReenterTokenRef.current;
+      prevReenterTokenRef.current = reenterToken;
+      const isSeekable = !activeVideoSrc.includes("/live-alpha?");
+      const shouldSeek = shouldSeekSlideVideoToStart({
+        alreadyResetOnPark,
+        wasHidden: prev.visible === false,
+        reenteredFromExit,
+        cueOrSourceChanged:
+          prev.triggerKey !== triggerKey || prev.sourceIdentity !== sourceIdentity,
+        isLoop: Boolean(fill?.loop),
+        isEnded: Boolean(vid.ended),
+        isSeekable
+      });
       lastPlayTriggerRef.current = { triggerKey, sourceIdentity, visible: true };
       setEndedCleared(false);
       try {
-        if (shouldRestart && vid.readyState >= 1 && !fill?.loop) {
-          vid.currentTime = 0;
-        } else if (alreadyResetOnPark && vid.ended && !fill?.loop) {
+        if (shouldSeek && vid.readyState >= 1) {
           vid.currentTime = 0;
         }
         if (vid.paused) {
@@ -1198,11 +1210,12 @@ export function ProPresenterShapeLayer({
     }
 
     lastPlayTriggerRef.current = { triggerKey, sourceIdentity, visible: false };
+    prevReenterTokenRef.current = reenterToken;
     pendingLoopRestartRef.current = false;
     if (resetToStartOnHide) {
       try {
         if (!vid.paused) vid.pause();
-        if (!fill?.loop && vid.readyState >= 1) {
+        if (vid.readyState >= 1 && !activeVideoSrc.includes("/live-alpha?")) {
           vid.currentTime = 0;
           wasResetOnParkRef.current = true;
         }
@@ -1217,7 +1230,7 @@ export function ProPresenterShapeLayer({
       } catch (_) {}
     }, fadeMs);
     return () => clearTimeout(pauseTimer);
-  }, [isMediaVideo, activeVideoSrc, fill?.loop, visible, triggerKey, sourceIdentity, resetToStartOnHide]);
+  }, [isMediaVideo, activeVideoSrc, fill?.loop, visible, triggerKey, sourceIdentity, resetToStartOnHide, reenterToken]);
 
   const effectiveVisible = visible && !endedCleared && !videoLoadError;
 

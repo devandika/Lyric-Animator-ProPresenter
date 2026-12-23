@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   DEFAULT_VIDEO_SLIDE_FADE_SECONDS,
   MAX_GLOBAL_VIDEO_SLIDE_FADE_SECONDS,
-  resolveSlideTransitionPolicy
+  resolveSlideTransitionPolicy,
+  shouldSeekSlideVideoToStart
 } from "../videoTransitionPolicy.js";
 
 describe("videoTransitionPolicy (A3 slide video transition separation)", () => {
@@ -77,5 +78,67 @@ describe("videoTransitionPolicy (A3 slide video transition separation)", () => {
     expect(res.type).toBe("dissolve");
     expect(res.durationSeconds).toBe(0.5);
     expect(res.source).toBe("user-off-mode");
+  });
+});
+
+describe("shouldSeekSlideVideoToStart (restart after Clear Slide)", () => {
+  it("restarts looping slide videos after Clear Slide (wasHidden) or rapid re-entry while exiting", () => {
+    expect(
+      shouldSeekSlideVideoToStart({
+        alreadyResetOnPark: false,
+        wasHidden: true,
+        isLoop: true
+      })
+    ).toBe(true);
+
+    expect(
+      shouldSeekSlideVideoToStart({
+        alreadyResetOnPark: false,
+        reenteredFromExit: true,
+        isLoop: true
+      })
+    ).toBe(true);
+  });
+
+  it("avoids double-seek when already rewound on park, unless video is ended", () => {
+    expect(
+      shouldSeekSlideVideoToStart({
+        alreadyResetOnPark: true,
+        wasHidden: true,
+        isLoop: true,
+        isEnded: false
+      })
+    ).toBe(false);
+
+    expect(
+      shouldSeekSlideVideoToStart({
+        alreadyResetOnPark: true,
+        wasHidden: true,
+        isLoop: true,
+        isEnded: true
+      })
+    ).toBe(true);
+  });
+
+  it("keeps continuously visible looping Theme video playing across consecutive slides", () => {
+    expect(
+      shouldSeekSlideVideoToStart({
+        alreadyResetOnPark: false,
+        wasHidden: false,
+        reenteredFromExit: false,
+        cueOrSourceChanged: true,
+        isLoop: true
+      })
+    ).toBe(false);
+  });
+
+  it("skips seek on non-seekable live-alpha streams", () => {
+    expect(
+      shouldSeekSlideVideoToStart({
+        wasHidden: true,
+        isLoop: true,
+        isSeekable: false
+      })
+    ).toBe(false);
   });
 });
