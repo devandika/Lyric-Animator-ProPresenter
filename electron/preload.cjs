@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 
   // ProPresenter .pro, Theme & Media Bin parser
   resolveSlideTheme: (payload) => ipcRenderer.invoke("resolve-slide-theme", payload),
+  resolveActiveProps: (payload) => ipcRenderer.invoke("resolve-active-props", payload),
   resolveMediaItem: (payload) => ipcRenderer.invoke("resolve-media-item", payload),
   getDefaultProScreen: (payload) => ipcRenderer.invoke("get-default-pro-screen", payload),
   getMediaTransition: (payload) => ipcRenderer.invoke("get-media-transition", payload),

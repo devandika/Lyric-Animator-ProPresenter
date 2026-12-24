@@ -91,7 +91,7 @@ function decodeUuid(buf) {
     if (strField && strField.wt === 2) {
       return normalizeUuid(strField.val.toString("utf8"));
     }
-  } catch (_) {}
+  } catch (_) { }
   return buf.toString("utf8").replace(/^[\x00-\x1f$]+/, "").trim().toLowerCase();
 }
 
@@ -242,7 +242,7 @@ function isLocalProPresenterHost(host = "") {
         }
       }
     }
-  } catch (_) {}
+  } catch (_) { }
   return false;
 }
 
@@ -281,14 +281,14 @@ function scanRenewedVisionProductDirs(parentDir, pushDir) {
       let mtimeMs = 0;
       try {
         mtimeMs = fs.statSync(full).mtimeMs || 0;
-      } catch (_) {}
+      } catch (_) { }
       candidates.push({ full, name: entry.name, mtimeMs });
     }
     candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
     for (const c of candidates) {
       pushDir(c.full);
     }
-  } catch (_) {}
+  } catch (_) { }
 }
 
 function getProPresenterAppDataDirs() {
@@ -371,13 +371,13 @@ function parseProPathsContent(content) {
                   String(p).toLowerCase() === selectedHint.toLowerCase()));
             if (isSelected) prioritized.push(p);
             else rest.push(p);
-          } catch (_) {}
+          } catch (_) { }
         }
         for (const p of [...prioritized, ...rest]) {
           pushUnique(workspaces, p);
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   // 2. Classic & future key=value; path entries (Base=, BasePath=, SupportFiles=, Media=, etc.)
@@ -457,7 +457,7 @@ function getProPresenterPathsInfo(presentationPath = "", customWorkspaceDir = ""
           for (const ws of parsed.workspaces) pushUniqueExisting(dirs, ws);
           for (const md of parsed.mediaDirs) pushUniqueExisting(mediaDirs, md);
         }
-      } catch (_) {}
+      } catch (_) { }
     }
 
     for (const docDir of getKnownDocumentsDirs()) {
@@ -632,7 +632,7 @@ function resolveLayerTransitionFromMap(map, prefix, sourceTag) {
     let decoded = null;
     try {
       decoded = decodeTransitionMessage(Buffer.from(advB64, "base64"));
-    } catch (_) {}
+    } catch (_) { }
     if (decoded) {
       return { ...decoded, source: `${sourceTag}-advanced` };
     }
@@ -690,7 +690,7 @@ function getDefaultScreenUuid(opts = {}) {
       const id = cached.map.get("SelectedPreviewScreenID") || "";
       if (id) return id.toLowerCase();
     }
-  } catch (_) {}
+  } catch (_) { }
   return "";
 }
 
@@ -713,10 +713,10 @@ function loadImageDataUrl(filePath) {
       cleanExt === "jpg" || cleanExt === "jpeg"
         ? "image/jpeg"
         : cleanExt === "webp"
-        ? "image/webp"
-        : cleanExt === "svg"
-        ? "image/svg+xml"
-        : "image/png";
+          ? "image/webp"
+          : cleanExt === "svg"
+            ? "image/svg+xml"
+            : "image/png";
     const b64 = fs.readFileSync(filePath).toString("base64");
     const dataUrl = `data:${mime};base64,${b64}`;
     imageDataUrlCache.set(filePath, { mtimeMs: stat.mtimeMs, dataUrl });
@@ -787,11 +787,11 @@ function normalizeFsCandidate(rawPath) {
       if (process.platform === "win32" && /^\/[a-zA-Z]:/.test(s)) {
         s = s.slice(1);
       }
-    } catch (_) {}
+    } catch (_) { }
   } else if (/%[0-9a-fA-F]{2}/.test(s)) {
     try {
       s = decodeURIComponent(s);
-    } catch (_) {}
+    } catch (_) { }
   }
   return s.replace(/[\\/]+/g, path.sep);
 }
@@ -878,7 +878,7 @@ function decodeMediaVideoProperties(mfFields) {
           }
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   return { objectFit, loop, clearOnEnd };
@@ -1227,6 +1227,7 @@ function parseRtfMetadata(rtfStr) {
   let nonBoldWeight = 0;
   let italicWeight = 0;
   let nonItalicWeight = 0;
+  let sawItalicToken = false;
   let visibleCharCount = 0;
   let sawAnyFs = null;
   let sawAnyAlign = null;
@@ -1337,6 +1338,7 @@ function parseRtfMetadata(rtfStr) {
       } else if (word === "b") {
         state.bold = param === null ? true : param !== 0;
       } else if (word === "i") {
+        sawItalicToken = true;
         state.italic = param === null ? true : param !== 0;
       } else if (word === "super") {
         state.super = param === null ? true : param !== 0;
@@ -1437,7 +1439,7 @@ function parseRtfMetadata(rtfStr) {
     meta.bold = boldWeight > nonBoldWeight;
     meta.hasDominantBold = true;
     meta.italic = italicWeight > nonItalicWeight;
-    meta.hasDominantItalic = true;
+    meta.hasDominantItalic = sawItalicToken;
   } else {
     if (/\\b(?![0-9a-zA-Z])/.test(rtfStr)) meta.bold = true;
     if (/\\i(?![0-9a-zA-Z])/.test(rtfStr)) meta.italic = true;
@@ -1448,8 +1450,8 @@ function parseRtfMetadata(rtfStr) {
     domColorIdx !== null
       ? colorTable[domColorIdx]
       : sawAnyCf !== null
-      ? colorTable[sawAnyCf]
-      : colorTable[0];
+        ? colorTable[sawAnyCf]
+        : colorTable[0];
   if (chosenColor) {
     meta.textColor = chosenColor;
     meta.hasDominantColor = domColorIdx !== null;
@@ -1615,7 +1617,7 @@ function decodeTextElement(buf) {
         top: getField(mf, 3)?.val ?? 0,
         bottom: getField(mf, 4)?.val ?? 0
       };
-    } catch (_) {}
+    } catch (_) { }
   }
 
   const textShadow = getField(fields, 4) ? decodeShadow(getField(fields, 4).val) : null;
@@ -1623,6 +1625,7 @@ function decodeTextElement(buf) {
   let fontPostscript = rtfMeta.fontPostscript || "ArialMT";
   let fontFamily = rtfMeta.fontPostscript || "Arial";
   let fontStyleName = "";
+  let attrFontStyleName = "";
   let fontSize = rtfMeta.fontSize || 64;
   let boldFlag = Boolean(rtfMeta.bold);
   let italicFlag = Boolean(rtfMeta.italic);
@@ -1661,6 +1664,7 @@ function decodeTextElement(buf) {
         (fam || ps) &&
         normalizeFontCompareKey(rtfMeta.fontPostscript) !== normalizeFontCompareKey(fam || ps);
 
+      if (sty) attrFontStyleName = sty;
       if (!rtfHasDifferentFont) {
         if (ps) fontPostscript = ps;
         if (fam) fontFamily = fam;
@@ -1751,7 +1755,13 @@ function decodeTextElement(buf) {
   }
 
   const fontWeight = mapFontWeight(fontStyleName, boldFlag, fontPostscript);
-  const fontItalic = italicFlag || /italic|oblique/i.test(`${fontStyleName} ${fontPostscript}`);
+  const fontItalic =
+    italicFlag ||
+    /italic|oblique/i.test(
+      rtfMeta.hasDominantItalic
+        ? `${fontStyleName} ${fontPostscript}`
+        : `${fontStyleName} ${fontPostscript} ${attrFontStyleName}`
+    );
 
   return {
     plainText: rtfMeta.plainText || "",
@@ -1833,6 +1843,31 @@ function decodeSlide(slideBuf, baseFolders) {
     const textShapeField = getField(geFields, 14);
     const textShape = isTextBox ? decodeTextShape(textShapeField?.val) : { enabled: false };
 
+    // Detect ProPresenter Slide.Element data_links (Linked Text, e.g. Current Slide Text)
+    const dataLinkFields = isTextBox
+      ? [...getAllFields(seFields, 3), ...getAllFields(seFields, 5)]
+      : [];
+    const hasDataLink =
+      dataLinkFields.length > 0 ||
+      Boolean(
+        isTextBox &&
+        text?.plainText &&
+        /(current\s+slide|match\s+element|slide\s+text|linked\s+text|\uFFFC)/i.test(text.plainText)
+      );
+    let dataLinkKind = "";
+    if (hasDataLink) {
+      const combined = dataLinkFields
+        .map((f) => (Buffer.isBuffer(f.val) ? f.val.toString("latin1") : String(f.val || "")))
+        .join(" ");
+      if (/timer|clock|date|time/i.test(combined)) {
+        dataLinkKind = "clock-or-timer";
+      } else if (/next/i.test(combined) || /next\s+slide/i.test(text?.plainText || "")) {
+        dataLinkKind = "next-slide";
+      } else {
+        dataLinkKind = "slide";
+      }
+    }
+
     parsed.push({
       id,
       name,
@@ -1848,7 +1883,9 @@ function decodeSlide(slideBuf, baseFolders) {
       shadow,
       feather,
       textShape,
-      text
+      text,
+      hasDataLink,
+      dataLinkKind
     });
   }
 
@@ -1900,7 +1937,7 @@ function decodeMediaAction(actionBuf, searchDirs) {
     try {
       const parsed = decodeTransitionMessage(transitionField.val);
       if (parsed) transition = { ...parsed, source: "action" };
-    } catch (_) {}
+    } catch (_) { }
   }
 
   const mediaType = classifyMediaFile(found, codec);
@@ -1994,6 +2031,111 @@ function parseThemeFile(themeFilePath, workspaceDirs) {
   return entry;
 }
 
+const propsFileCache = { path: "", mtimeMs: -1, propsByUuid: new Map(), propsByName: new Map() };
+
+function getPropsConfigFile(workspaceDirs) {
+  for (const ws of workspaceDirs || []) {
+    const candidate = path.join(ws, "Configuration", "Props");
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return candidate;
+    }
+  }
+  return "";
+}
+
+function readPropsCatalogCached(workspaceDirs, allSearchDirs) {
+  try {
+    const propsFile = getPropsConfigFile(workspaceDirs);
+    if (!propsFile) return null;
+    const stat = fs.statSync(propsFile);
+    if (propsFileCache.path === propsFile && propsFileCache.mtimeMs === stat.mtimeMs) {
+      return propsFileCache;
+    }
+
+    const buf = fs.readFileSync(propsFile);
+    const rootFields = parseProtoFields(buf);
+    const propsByUuid = new Map();
+    const propsByName = new Map();
+    const searchFolders = [path.dirname(propsFile), ...allSearchDirs];
+
+    // ProPresenter Configuration/Props stores repeated Cue entries in field 2 (PropsDocument.cues).
+    // Support both action-wrapped cues (f10 -> slideAct -> baseSlide) and direct slide fields.
+    const cueEntries = getAllFields(rootFields, 2);
+    for (const cueField of cueEntries) {
+      const cf = parseProtoFields(cueField.val);
+      const idField = getField(cf, 1);
+      const idUuid = idField ? normalizeUuid(getField(parseProtoFields(idField.val), 1)?.val) : "";
+      const cueName = getField(cf, 2)?.val?.toString("utf8")?.trim() || "";
+      const decoded = decodeSinglePresentationCue(cf, path.dirname(propsFile), searchFolders);
+      let layout = decoded?.layout ? refreshLayoutMediaFills(decoded.layout) : null;
+      // Check both action-wrapped cues (f10 -> slideAct -> baseSlide) and direct slide fields (f3/f4/f1)
+      if (!layout) {
+        for (const fieldNum of [3, 4, 1, 2]) {
+          const directSlideField = getField(cf, fieldNum);
+          if (!directSlideField?.val || !Buffer.isBuffer(directSlideField.val)) continue;
+          try {
+            const candidate = decodeSlide(directSlideField.val, searchFolders);
+            if (candidate?.elements?.length > 0) {
+              layout = refreshLayoutMediaFills(candidate);
+              break;
+            }
+          } catch (_) { }
+        }
+      }
+      if (!layout) continue;
+
+      const propUuid = idUuid || normalizeUuid(layout.uuid);
+      const propName = cueName || decoded?.name || "Prop";
+      const record = {
+        uuid: propUuid,
+        name: propName,
+        layout,
+        transition: decoded?.cueSlideTransition || null
+      };
+      if (propUuid) propsByUuid.set(propUuid, record);
+      if (propName) propsByName.set(propName.toLowerCase(), record);
+    }
+
+    propsFileCache.path = propsFile;
+    propsFileCache.mtimeMs = stat.mtimeMs;
+    propsFileCache.propsByUuid = propsByUuid;
+    propsFileCache.propsByName = propsByName;
+    return propsFileCache;
+  } catch (_) {
+    return null;
+  }
+}
+
+function resolveActiveProps({ activeProps = [], customWorkspaceDir = "", proHost = "" } = {}) {
+  if (!Array.isArray(activeProps) || activeProps.length === 0) return [];
+  const { dirs: workspaceDirs, mediaDirs } = getProPresenterPathsInfo(
+    "",
+    customWorkspaceDir,
+    proHost
+  );
+  const catalog = readPropsCatalogCached(workspaceDirs, [...workspaceDirs, ...mediaDirs]);
+  if (!catalog) return [];
+
+  const resolved = [];
+  for (const item of activeProps) {
+    const uuid = normalizeUuid(item?.uuid || item?.id?.uuid || "");
+    const name = String(item?.name || item?.id?.name || "").trim();
+    const match =
+      (uuid && catalog.propsByUuid.get(uuid)) ||
+      (name && catalog.propsByName.get(name.toLowerCase())) ||
+      null;
+    if (match) {
+      resolved.push({
+        uuid: match.uuid || uuid,
+        name: name || match.name,
+        layout: match.layout,
+        transition: match.transition
+      });
+    }
+  }
+  return resolved;
+}
+
 function getWorkspaceThemesCatalog(workspaceDirs) {
   const key = (workspaceDirs || []).join("|");
   const now = Date.now();
@@ -2019,7 +2161,7 @@ function getWorkspaceThemesCatalog(workspaceDirs) {
           }
           allSlides.push(entry);
         }
-      } catch (_) {}
+      } catch (_) { }
     }
   }
 
@@ -2087,8 +2229,8 @@ function findMatchingThemeByLayout(slideLayout, workspaceDirs) {
       allThemeTbs.length === slideTbs.length
         ? allThemeTbs
         : nonEmptyThemeTbs.length === slideTbs.length
-        ? nonEmptyThemeTbs
-        : null;
+          ? nonEmptyThemeTbs
+          : null;
     if (!candidateTbs) continue;
 
     const used = new Set();
@@ -2159,12 +2301,30 @@ function decodeSinglePresentationCue(cf, presDir, workspaceDirs) {
     }
     if (slideAct) {
       const saf = parseProtoFields(slideAct.val);
-      const presSlide = getField(saf, 2);
-      if (presSlide) {
-        const psf = parseProtoFields(presSlide.val);
+      // Support PresentationSlide (f2), PropSlide (f1), or direct Slide (f3)
+      const slideWrapper = getField(saf, 2) || getField(saf, 1) || getField(saf, 3);
+      if (slideWrapper?.val && Buffer.isBuffer(slideWrapper.val)) {
+        const psf = parseProtoFields(slideWrapper.val);
         const baseSlide = getField(psf, 1);
-        if (baseSlide) {
-          layout = decodeSlide(baseSlide.val, [presDir, ...workspaceDirs]);
+        let decodedLayout = null;
+        if (baseSlide?.val && Buffer.isBuffer(baseSlide.val)) {
+          try {
+            const candidate = decodeSlide(baseSlide.val, [presDir, ...workspaceDirs]);
+            if (candidate && (candidate.elements?.length > 0 || candidate.uuid)) {
+              decodedLayout = candidate;
+            }
+          } catch (_) { }
+        }
+        if (!decodedLayout) {
+          try {
+            const candidate = decodeSlide(slideWrapper.val, [presDir, ...workspaceDirs]);
+            if (candidate?.elements?.length > 0) {
+              decodedLayout = candidate;
+            }
+          } catch (_) { }
+        }
+        if (decodedLayout) {
+          layout = decodedLayout;
           if (layout?.elements) {
             for (const el of layout.elements) {
               if (el.fill?.type === "media" && el.fill.mediaType === "video" && el.fill.filePath) {
@@ -2178,7 +2338,7 @@ function decodeSinglePresentationCue(cf, presDir, workspaceDirs) {
           try {
             const parsedTr = decodeTransitionMessage(trField.val);
             if (parsedTr) cueSlideTransition = { ...parsedTr, source: "cue-slide" };
-          } catch (_) {}
+          } catch (_) { }
         }
       }
     } else if ((atype === 2 || getField(af, 20)) && !cueMedia) {
@@ -2223,7 +2383,7 @@ function getOrIndexPresentationHeader(presentationPath) {
             rawCuesByUuid.set(uuid, cf);
             cueToPresPathHint.set(uuid, presentationPath);
           }
-        } catch (_) {}
+        } catch (_) { }
       }
 
       cached = {
@@ -2318,7 +2478,7 @@ function findCueAcrossLibraries(cueUuid, workspaceDirs, allSearchDirs) {
       if (header && header.rawCuesByUuid.has(target)) {
         return findPresentationCueData(file, target, allSearchDirs);
       }
-    } catch (_) {}
+    } catch (_) { }
   }
   return null;
 }
@@ -2489,7 +2649,7 @@ function resolveMediaItem({
       if (normNameNoExt && parsed.byName.has(normNameNoExt)) {
         return refreshPlayableMediaEntry(parsed.byName.get(normNameNoExt));
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   // Fallback: locate media file directly inside ProPresenter's Media/Assets or custom Media directory
@@ -2534,7 +2694,7 @@ function getMediaCatalog({ presentationPath = "", customWorkspaceDir = "", proHo
         items.push(item);
         if (items.length >= 500) return items;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   return items;
@@ -2666,6 +2826,7 @@ function resolveSlideTheme({
     .map((el) => ({
       id: el.id,
       name: el.name,
+      isTextBox: true,
       zIndex: el.zIndex,
       bounds: el.bounds,
       rotation: el.rotation,
@@ -2763,6 +2924,7 @@ function resolveSlideTheme({
 
 module.exports = {
   resolveSlideTheme,
+  resolveActiveProps,
   getBibleThemePreferences,
   buildFontFamilyStack,
   mapFontWeight,

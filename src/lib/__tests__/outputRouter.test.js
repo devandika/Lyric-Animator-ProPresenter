@@ -88,6 +88,56 @@ describe("outputRouter (Multi-Output routing & connection pool)", () => {
     expect(streamLook.lookScreen.media).toBe(false);
   });
 
+  it("supports OpenAPI v1 Look variants using screen.uuid/screen.name and template/theme refs", () => {
+    const meta = {
+      audienceScreens: [
+        { index: 0, uuid: "scr-main", name: "Main", width: 1920, height: 1080 },
+        { index: 1, uuid: "scr-yt", name: "YT", width: 1920, height: 1080 }
+      ],
+      lookScreens: [
+        { screen: { uuid: "scr-yt", name: "YT" }, template: { uuid: "tpl-lower-third", name: "Lower Third" }, slide: true, media: false, video_input: true },
+        { screen: { uuid: "scr-main", name: "Main" }, presentation: "Theme:tpl-main", slide: true, media: true, video_input: false }
+      ]
+    };
+
+    const ytLook = resolveOutputLookScreen(meta, { proScreenUuid: "scr-yt", proScreenIndex: 1 });
+    expect(ytLook.themeSlideUuid).toBe("tpl-lower-third");
+    expect(ytLook.lookScreen.video_input).toBe(true);
+    expect(ytLook.lookScreen.media).toBe(false);
+
+    const mainLook = resolveOutputLookScreen(meta, { proScreenUuid: "scr-main", proScreenIndex: 0 });
+    expect(mainLook.themeSlideUuid).toBe("tpl-main");
+    expect(mainLook.lookScreen.media).toBe(true);
+    expect(mainLook.mediaAllowed).toBe(true);
+    expect(mainLook.videoInputAllowed).toBe(false);
+    expect(mainLook.slideAllowed).toBe(true);
+  });
+
+  it("handles nested layers object booleans/objects in Look screens", () => {
+    const meta = {
+      audienceScreens: [{ index: 0, uuid: "scr-1", name: "Main", width: 1920, height: 1080 }],
+      lookScreens: [
+        {
+          id: { uuid: "scr-1", name: "Main" },
+          layers: {
+            slide: { enabled: false },
+            media: { enabled: true },
+            video_input: { enabled: true },
+            props: false,
+            messages: { enabled: false }
+          }
+        }
+      ]
+    };
+
+    const res = resolveOutputLookScreen(meta, { proScreenUuid: "scr-1", proScreenIndex: 0 });
+    expect(res.slideAllowed).toBe(false);
+    expect(res.mediaAllowed).toBe(true);
+    expect(res.videoInputAllowed).toBe(true);
+    expect(res.propsAllowed).toBe(false);
+    expect(res.messagesAllowed).toBe(false);
+  });
+
   it("builds Identify overlay payload mapping output names to Windows physical displays", () => {
     const outputs = sanitizeOutputs([
       { id: "out-1", name: "Proyektor", enabled: true, displayId: "\\\\.\\DISPLAY2", displayIndex: 1 },

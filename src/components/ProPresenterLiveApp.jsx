@@ -39,6 +39,12 @@ import {
   doesThemeHaveSlideVideo
 } from "./ThemedLyricStage";
 import { MediaLayer } from "./MediaLayer";
+import { PropsLayer } from "./PropsLayer";
+import { VideoInputLayer } from "./VideoInputLayer";
+import {
+  loadVideoInputConfig,
+  saveVideoInputConfig
+} from "../lib/videoInputConfig";
 import { VideoDurationBar } from "./VideoDurationBar";
 import {
   extractVideoDisplayName,
@@ -247,10 +253,20 @@ export function ProPresenterLiveApp() {
   });
   const [themeInfo, setThemeInfo] = useState(null);
   const [activeMedia, setActiveMedia] = useState(null);
+  const [propRenderState, setPropRenderState] = useState({
+    layouts: [],
+    liveText: "",
+    cueTextBoxes: []
+  });
+  const activePropLayouts = propRenderState.layouts;
   const [layerTransitions, setLayerTransitions] = useState({ media: null, slide: null });
   const [proVideoTransport, setProVideoTransport] = useState(null);
   const [localVideoTelemetry, setLocalVideoTelemetry] = useState({ media: null, slide: null });
   const [remoteVideoTelemetry, setRemoteVideoTelemetry] = useState({ media: null, slide: null });
+  const [videoInputConfig, setVideoInputConfig] = useState(() => loadVideoInputConfig());
+  const videoInputConfigRef = useRef(videoInputConfig);
+  videoInputConfigRef.current = videoInputConfig;
+  const [videoInputStatusByWindow, setVideoInputStatusByWindow] = useState({});
 
   // Windows Physical Displays & Output Live State
   const [screensList, setScreensList] = useState([]);
@@ -289,13 +305,15 @@ export function ProPresenterLiveApp() {
   }, [isProjectorLive, isLivePopoutOpen]);
 
   const isExternalStageActive = isProjectorLive || isLivePopoutOpen;
-  const pauseLocalStageForGpu = isExternalStageActive && !showLocalPreviewWhileLive;
-  const pauseLocalStageForGpuRef = useRef(pauseLocalStageForGpu);
-  pauseLocalStageForGpuRef.current = pauseLocalStageForGpu;
+  const basePauseLocalStageForGpu = isExternalStageActive && !showLocalPreviewWhileLive;
+  const pauseLocalStageForGpuRef = useRef(basePauseLocalStageForGpu);
 
   useEffect(() => {
     if (!isExternalStageActive) {
       setRemoteVideoTelemetry({ media: null, slide: null });
+      setVideoInputStatusByWindow((prev) =>
+        "main" in prev ? { main: prev.main } : {}
+      );
     }
   }, [isExternalStageActive]);
 
@@ -445,6 +463,10 @@ export function ProPresenterLiveApp() {
     mediaTransition: null,
     slideTransition: null,
     stageMessage: "",
+    showVideoInput: false,
+    activePropLayouts: [],
+    propLiveText: "",
+    propCueTextBoxes: [],
     preloadMedia: []
   });
   const suppressedSlideKeyRef = useRef("");
@@ -452,6 +474,7 @@ export function ProPresenterLiveApp() {
   const lastMediaKeyRef = useRef("");
   const lastLayerTransitionsKeyRef = useRef("");
   const resolvedMediaCacheRef = useRef(new Map());
+  const resolvedPropsCacheRef = useRef(new Map());
   const mediaLatchRef = useRef(createMediaLatchState());
   const dispatchShortcutActionRef = useRef(null);
   const slideSyncSeqRef = useRef(0);
@@ -491,6 +514,27 @@ export function ProPresenterLiveApp() {
     [safeBroadcast]
   );
 
+  const handleUpdateVideoInputConfig = useCallback(
+    (nextCfg) => {
+      const saved = saveVideoInputConfig(nextCfg);
+      videoInputConfigRef.current = saved;
+      setVideoInputConfig(saved);
+      setVideoInputStatusByWindow({});
+      safeBroadcast({
+        type: "VIDEO_INPUT_CONFIG_UPDATE",
+        videoInputConfig: saved
+      });
+    },
+    [safeBroadcast]
+  );
+
+  const handleMainVideoInputStatus = useCallback((status) => {
+    setVideoInputStatusByWindow((prev) => ({
+      ...prev,
+      main: status
+    }));
+  }, []);
+
   const {
     countdownRuntime,
     countdownRuntimeRef,
@@ -517,26 +561,40 @@ export function ProPresenterLiveApp() {
           for (const [oid, snap] of perOutputStateRef.current.entries()) {
             outputsById[oid] = snap;
           }
+          const primaryDisplayText = themeDepsRef.current.slideAllowed
+            ? currentSlideTextRef.current
+            : "";
           outputsById[primaryId] = {
-            text: currentSlideTextRef.current,
-            themeInfo: themeInfoRef.current,
+            text: primaryDisplayText,
+            themeInfo: themeDepsRef.current.slideAllowed ? themeInfoRef.current : null,
             layerState: layerStateRef.current,
-            motionClipState: motionClipStateRef.current
+            motionClipState: themeDepsRef.current.slideAllowed
+              ? motionClipStateRef.current
+              : { activeClip: null, nextClip: null }
           };
           bc.postMessage({
             type: "SYNC_STATE",
             primaryOutputId: primaryId,
-            text: currentSlideTextRef.current,
+            text: primaryDisplayText,
             config: configRef.current,
-            themeInfo: themeInfoRef.current,
+            videoInputConfig: videoInputConfigRef.current,
+            themeInfo: themeDepsRef.current.slideAllowed ? themeInfoRef.current : null,
             layerState: layerStateRef.current,
             countdownRuntime: countdownRuntimeRef.current,
-            motionClipState: motionClipStateRef.current,
+            motionClipState: themeDepsRef.current.slideAllowed
+              ? motionClipStateRef.current
+              : { activeClip: null, nextClip: null },
             outputsById
           });
         } catch (_) {}
       } else if (data?.type === "SHORTCUT_ACTION" && data.action) {
         dispatchShortcutActionRef.current?.(data.action);
+      } else if (data?.type === "VIDEO_INPUT_STATUS" && data.status) {
+        const winKey = String(data.outputId || "projector");
+        setVideoInputStatusByWindow((prev) => ({
+          ...prev,
+          [winKey]: data.status
+        }));
       } else if (data?.type === "VIDEO_TELEMETRY") {
         const primaryId = primaryOutputIdRef.current || DEFAULT_OUTPUT_ID;
         if (data.outputId && data.outputId !== primaryId) return;
@@ -1046,19 +1104,26 @@ export function ProPresenterLiveApp() {
 
         if (!canResolveSync) {
           slideSyncInFlightRef.current = false;
-          if (!uuid && !text && lastThemeVersionRef.current !== "none") {
-            lastThemeVersionRef.current = "none";
-            setThemeInfo(null);
+          const allowOnPrimary = Boolean(themeDepsRef.current.slideAllowed);
+          if ((!uuid && !text) || !allowOnPrimary) {
+            if (lastThemeVersionRef.current !== (allowOnPrimary ? "none" : "disabled")) {
+              lastThemeVersionRef.current = allowOnPrimary ? "none" : "disabled";
+              setThemeInfo(null);
+            }
           }
           setCurrentSlideText(text);
           setNextSlideText(nextText || "");
           emitPrimaryBroadcast({
             type: "SLIDE_UPDATE",
-            text,
+            text: allowOnPrimary ? text : "",
             nextText: nextText || "",
             config: configRef.current,
-            motionClipState: buildMotionClipStateForSlide(text, nextText || "", uuid || "", slideIndex),
-            ...(!uuid && !text ? { hasThemeInfo: true, themeInfo: null } : {})
+            motionClipState: allowOnPrimary
+              ? buildMotionClipStateForSlide(text, nextText || "", uuid || "", slideIndex)
+              : { activeClip: null, nextClip: null },
+            ...(!allowOnPrimary || (!uuid && !text)
+              ? { hasThemeInfo: true, themeInfo: null }
+              : {})
           });
           return;
         }
@@ -1234,7 +1299,14 @@ export function ProPresenterLiveApp() {
         if (!cancelled && lastThemeVersionRef.current !== "disabled") {
           lastThemeVersionRef.current = "disabled";
           setThemeInfo(null);
-          emitPrimaryBroadcast({ type: "THEME_UPDATE", themeInfo: null });
+          emitPrimaryBroadcast({
+            type: "SLIDE_UPDATE",
+            text: "",
+            nextText: proMetaRef.current?.afterSlide?.text || "",
+            hasThemeInfo: true,
+            themeInfo: null,
+            motionClipState: { activeClip: null, nextClip: null }
+          });
         }
         return;
       }
@@ -1265,10 +1337,24 @@ export function ProPresenterLiveApp() {
       }
 
       const vKey = resolved?.versionKey || "none";
+      const wasDisabled = lastThemeVersionRef.current === "disabled";
       if (vKey !== lastThemeVersionRef.current) {
         lastThemeVersionRef.current = vKey;
         setThemeInfo(resolved || null);
-        emitPrimaryBroadcast({ type: "THEME_UPDATE", themeInfo: resolved || null });
+        if (wasDisabled) {
+          const freshNext = proMetaRef.current?.afterSlide?.text || "";
+          emitPrimaryBroadcast({
+            type: "SLIDE_UPDATE",
+            text: liveTxt,
+            nextText: freshNext,
+            config: configRef.current,
+            hasThemeInfo: true,
+            themeInfo: resolved || null,
+            motionClipState: buildMotionClipStateForSlide(liveTxt, freshNext, proMeta.cueUuid || "", -1)
+          });
+        } else {
+          emitPrimaryBroadcast({ type: "THEME_UPDATE", themeInfo: resolved || null });
+        }
       }
     };
 
@@ -1291,21 +1377,27 @@ export function ProPresenterLiveApp() {
 
   // Resolve ProPresenter Media, Video Input, Props & Message Layers directly
   const showVideoInputLayer = Boolean(
-    proMeta.layers?.video_input && activeLookScreen?.video_input !== false
+    proMeta.layers?.video_input && primaryLookInfo.videoInputAllowed !== false
   );
   const showMediaLayer = Boolean(
-    proMeta.layers?.media && activeLookScreen?.media !== false
+    proMeta.layers?.media && primaryLookInfo.mediaAllowed !== false
   );
   const showPropsLayer = Boolean(
-    proMeta.layers?.props && activeLookScreen?.props !== false
+    proMeta.layers?.props && primaryLookInfo.propsAllowed !== false
   );
   const showMessageOverlay = Boolean(
     proMeta.layers?.messages &&
-      activeLookScreen?.messages !== false &&
+      primaryLookInfo.messagesAllowed !== false &&
       proMeta.stageMessage
   );
+  // Keep full local preview identical to active output whenever Live Input camera or Props are live
+  const pauseLocalStageForGpu =
+    basePauseLocalStageForGpu &&
+    !(videoInputConfig.deviceId && showVideoInputLayer) &&
+    !(activePropLayouts.length > 0 && showPropsLayer);
+  pauseLocalStageForGpuRef.current = pauseLocalStageForGpu;
   const activePropsList = showPropsLayer ? proMeta.activeProps || [] : [];
-  const lookSlideDisabled = activeLookScreen?.slide === false;
+  const lookSlideDisabled = !lookSlideAllowed;
   const isSlideLayerLive = proMeta.slideLayerActive !== false && !lookSlideDisabled;
   const displaySlideText = isSlideLayerLive ? currentSlideText : "";
   const hasSlideMedia = isSlideLayerLive && doesThemeHaveSlideMedia(themeInfo);
@@ -1410,7 +1502,8 @@ export function ProPresenterLiveApp() {
     primaryOutput,
     primaryConnKey: primaryConnCfg.connKey,
     primaryMeta: proMeta,
-    primarySlideText: displaySlideText,
+    // Pass raw global slide text (not masked by primaryOutput's Look) so secondary outputs keep their own Look!
+    primarySlideText: proMeta.slideLayerActive !== false ? currentSlideText : "",
     primaryNextText: nextSlideText,
     primaryDefaultScreenUuid: defaultScreenUuid,
     primaryLayerTransitions: layerTransitions,
@@ -1499,20 +1592,144 @@ export function ProPresenterLiveApp() {
         cueIdentity
       });
 
+      let effectiveActiveProps = Array.isArray(proMeta.activeProps) ? proMeta.activeProps : [];
+      let effectivePropSlideText = proMeta.slideLayerActive !== false ? currentSlideText : "";
+      let nextPropLayouts = [];
+      let nextPropCueTextBoxes = [];
+      const currentCueUuid = String(proMeta.cueUuid || "").toLowerCase();
+      const cachedThemeCueUuid = String(themeInfo?.cueUuid || "").toLowerCase();
+
+      if (showPropsLayer) {
+        const effHost = primaryConnCfg.host || PROPRESENTER_HOST;
+        const effPort = primaryConnCfg.port || PROPRESENTER_PORT;
+        const effWs = primaryConnCfg.customWorkspaceDir || "";
+
+        // Atomic mutual check: fetch live /v1/props AND live /v1/status/slide together
+        // so neither Prop switch nor Slide text can ever paint ahead of the other.
+        const [freshProps, freshSlide] = await Promise.all([
+          connectorRef.current?.fetchPropsSnapshot?.(150) ?? Promise.resolve(null),
+          connectorRef.current?.fetchSlideSnapshot?.(150) ?? Promise.resolve(null)
+        ]);
+
+        if (cancelled) return;
+        if (Array.isArray(freshProps)) {
+          effectiveActiveProps = freshProps;
+        }
+        const effectiveCueUuid = String(freshSlide?.uuid || currentCueUuid || "").toLowerCase();
+        if (freshSlide && proMeta.slideLayerActive !== false) {
+          effectivePropSlideText = freshSlide.text;
+        }
+
+        const hasMatchingThemeCueBoxes =
+          Boolean(effectiveCueUuid && cachedThemeCueUuid && effectiveCueUuid === cachedThemeCueUuid) &&
+          Array.isArray(themeInfo?.cueTextBoxes) &&
+          themeInfo.cueTextBoxes.length > 0;
+
+        nextPropCueTextBoxes = hasMatchingThemeCueBoxes
+          ? themeInfo.cueTextBoxes
+          : effectiveCueUuid && window.electronAPI?.resolveSlideTheme
+          ? await window.electronAPI
+              .resolveSlideTheme({
+                presentationPath: proMeta.presentationPath || "",
+                cueUuid: effectiveCueUuid,
+                themeSlideUuid: "",
+                customWorkspaceDir: effWs,
+                proHost: effHost,
+                liveText: effectivePropSlideText || ""
+              })
+              .then((res) => (Array.isArray(res?.cueTextBoxes) ? res.cueTextBoxes : []))
+              .catch(() => [])
+          : [];
+
+        if (cancelled) return;
+
+        if (effectiveActiveProps.length > 0) {
+          const uncached = [];
+          for (const ap of effectiveActiveProps) {
+            const u = String(ap?.uuid || "").toLowerCase();
+            const n = String(ap?.name || "").trim();
+            const cacheKey = `${effHost}:${effWs}:${u || n.toLowerCase()}`;
+            if (!resolvedPropsCacheRef.current.has(cacheKey)) {
+              uncached.push(ap);
+            }
+          }
+          if (uncached.length > 0 && window.electronAPI?.resolveActiveProps) {
+            try {
+              const resolvedLocal =
+                (await window.electronAPI.resolveActiveProps({
+                  activeProps: uncached,
+                  customWorkspaceDir: effWs,
+                  proHost: effHost
+                })) || [];
+              const byUuid = new Map();
+              const byName = new Map();
+              for (const lp of resolvedLocal) {
+                if (lp?.uuid) byUuid.set(String(lp.uuid).toLowerCase(), lp);
+                if (lp?.name) byName.set(String(lp.name).toLowerCase(), lp);
+              }
+              for (const ap of uncached) {
+                const u = String(ap?.uuid || "").toLowerCase();
+                const n = String(ap?.name || "").trim();
+                const match = (u && byUuid.get(u)) || (n && byName.get(n.toLowerCase())) || null;
+                const cacheKey = `${effHost}:${effWs}:${u || n.toLowerCase()}`;
+                if (match) {
+                  resolvedPropsCacheRef.current.set(cacheKey, match);
+                }
+              }
+            } catch (_) {}
+          }
+          if (cancelled) return;
+          nextPropLayouts = effectiveActiveProps.map((ap) => {
+            const u = String(ap?.uuid || "").toLowerCase();
+            const n = String(ap?.name || "").trim();
+            const cacheKey = `${effHost}:${effWs}:${u || n.toLowerCase()}`;
+            const match = resolvedPropsCacheRef.current.get(cacheKey) || null;
+            const thumbnailUrl = u
+              ? `http://${effHost}:${effPort}/v1/prop/${u}/thumbnail?quality=1920`
+              : "";
+            return match
+              ? { ...match, thumbnailUrl }
+              : { uuid: u, name: n, layout: null, transition: null, thumbnailUrl };
+          });
+        }
+      }
+
+      if (cancelled) return;
+
+      const propLiveText = effectivePropSlideText;
+      const propsKey = nextPropLayouts
+        .map((p) => `${p.uuid || p.name}:${p.layout?.elements?.length || 0}:${p.thumbnailUrl ? 1 : 0}`)
+        .join(",");
+      const propCueKey = nextPropCueTextBoxes
+        .map((b) => `${b.name || ""}:${b.text?.plainText || ""}`)
+        .join("|");
       const mediaKey = JSON.stringify({
         nextMedia,
         layerTransitions,
-        stageMessage: showMessageOverlay ? proMeta.stageMessage : ""
+        stageMessage: showMessageOverlay ? proMeta.stageMessage : "",
+        showVideoInput: showVideoInputLayer,
+        propsKey,
+        propLiveText: showPropsLayer ? propLiveText : "",
+        propCueKey
       });
 
       if (mediaKey !== lastMediaKeyRef.current) {
         lastMediaKeyRef.current = mediaKey;
         setActiveMedia(nextMedia);
+        setPropRenderState({
+          layouts: nextPropLayouts,
+          liveText: showPropsLayer ? propLiveText : "",
+          cueTextBoxes: nextPropCueTextBoxes
+        });
         const payload = {
           activeMedia: nextMedia,
           mediaTransition: layerTransitions.media || null,
           slideTransition: layerTransitions.slide || null,
-          stageMessage: showMessageOverlay ? proMeta.stageMessage : ""
+          stageMessage: showMessageOverlay ? proMeta.stageMessage : "",
+          showVideoInput: showVideoInputLayer,
+          activePropLayouts: nextPropLayouts,
+          propLiveText: showPropsLayer ? propLiveText : "",
+          propCueTextBoxes: nextPropCueTextBoxes
         };
         layerStateRef.current = payload;
         emitPrimaryBroadcast({
@@ -1527,6 +1744,11 @@ export function ProPresenterLiveApp() {
       cancelled = true;
     };
   }, [
+    showVideoInputLayer,
+    showPropsLayer,
+    proMeta.activeProps,
+    proMeta.slideLayerActive,
+    currentSlideText,
     showMediaLayer,
     showMessageOverlay,
     proMeta.activeMediaItem,
@@ -1544,6 +1766,7 @@ export function ProPresenterLiveApp() {
   const handleReconnect = () => {
     suppressedSlideKeyRef.current = "";
     lastThemeVersionRef.current = "";
+    resolvedPropsCacheRef.current.clear();
     resetMediaLatchState(mediaLatchRef.current);
     connectorRef.current?.connect();
     reconnectAllSecondary();
@@ -2327,6 +2550,9 @@ export function ProPresenterLiveApp() {
           onRefreshAudienceScreens={handleRefreshAllAudienceScreens}
           onFetchScreensForEndpoint={fetchScreensForEndpoint}
           onUpdateOutputs={handleUpdateOutputsConfig}
+          videoInputConfig={videoInputConfig}
+          videoInputStatusByWindow={videoInputStatusByWindow}
+          onUpdateVideoInputConfig={handleUpdateVideoInputConfig}
         />
       )}
 
@@ -2416,6 +2642,24 @@ export function ProPresenterLiveApp() {
                       : "Layout Bawaan Slide (Tanpa Look Override)"
                     : "Menunggu slide / file .pro"}
                 </div>
+                {lookSlideDisabled && (
+                  <div style={{ color: "#fbbf24", fontSize: "0.72rem" }}>
+                    ⚠ Slide disembunyikan oleh Look pada screen ini.
+                  </div>
+                )}
+                {lookPresentationUuid &&
+                  lookSlideAllowed &&
+                  themeInfo?.source !== "look-theme" &&
+                  themeInfo?.source !== "bible-theme" && (
+                    <div style={{ color: "#fbbf24", fontSize: "0.72rem" }}>
+                      ⚠ Theme Look ({lookPresentationUuid.slice(0, 8)}…) tidak ditemukan di folder Themes PC ini.
+                    </div>
+                  )}
+                {activePropLayouts.some((p) => !p?.layout?.elements?.length && p?.thumbnailUrl) && (
+                  <div style={{ color: "#fbbf24", fontSize: "0.72rem" }}>
+                    ⚠ Prop memakai thumbnail statis (layout lokal tidak terbaca).
+                  </div>
+                )}
                 {showPropsLayer && (
                   <div>
                     <strong>Prop Aktif:</strong>{" "}
@@ -2863,6 +3107,15 @@ export function ProPresenterLiveApp() {
                 </div>
 
                 <div ref={stageViewportRef} className="stage-viewport">
+                  {/* Layer 0: Global Instant-Standby Live Input (Capture Card from Switcher) */}
+                  <VideoInputLayer
+                    deviceId={videoInputConfig.deviceId}
+                    label={videoInputConfig.label}
+                    visible={showVideoInputLayer}
+                    transition={layerTransitions.media}
+                    onStatusChange={handleMainVideoInputStatus}
+                  />
+
                   {pauseLocalStageForGpu ? (
                     <div className="stage-gpu-saver">
                       <div className="stage-gpu-saver-pill">
@@ -2942,12 +3195,19 @@ export function ProPresenterLiveApp() {
                         onSlideVideoTelemetry={handleLocalSlideTelemetry}
                       />
 
+                      {/* Layer 2.5: ProPresenter Props Layer (atomic layout + text updates, zero theme flash) */}
+                      <PropsLayer
+                        props={propRenderState.layouts}
+                        liveText={propRenderState.liveText}
+                        cueTextBoxes={propRenderState.cueTextBoxes}
+                      />
+
                       {/* Layer 3: Messages Layer */}
                       {showMessageOverlay && (
                         <div className="pro-message-overlay">{proMeta.stageMessage}</div>
                       )}
 
-                      {!isSlideActive && !activeMedia && (
+                      {!isSlideActive && !activeMedia && activePropLayouts.length === 0 && !(showVideoInputLayer && videoInputConfig.deviceId) && (
                         <div className="stage-placeholder">
                           <p>Menunggu slide atau media dari ProPresenter...</p>
                           <small>Tampilan mengikuti Theme &amp; Layer aktif di ProPresenter secara otomatis</small>

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, Menu, dialog, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, Menu, dialog, shell, session } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const fs = require("fs");
 const path = require("path");
@@ -24,6 +24,7 @@ const APP_ICON_PATH = path.join(
 const { getWindowsDisplays, forceWindowTopMost } = require("./windowsDisplays.cjs");
 const {
   resolveSlideTheme,
+  resolveActiveProps,
   resolveMediaItem,
   getDefaultScreenUuid,
   getMediaTransition,
@@ -101,7 +102,7 @@ function broadcastUpdateState(patch = {}) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     try {
       mainWindow.webContents.send("update-status", currentUpdateState);
-    } catch (_) {}
+    } catch (_) { }
   }
   return currentUpdateState;
 }
@@ -217,7 +218,7 @@ function sendProfileMenuAction(action) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     try {
       mainWindow.webContents.send("profile-menu-action", action);
-    } catch (_) {}
+    } catch (_) { }
   }
 }
 
@@ -234,31 +235,31 @@ function buildAndSetAppMenu() {
     const songItems =
       songs.length > 0
         ? [
-            ...songs.map((s) => ({
-              label: s.label,
-              click: () =>
-                sendProfileMenuAction({
-                  type: "remove-song",
-                  profileId: p.id,
-                  songKey: s.key
-                })
-            })),
-            { type: "separator" },
-            {
-              label: "Reset Semua Lagu di Profil Ini",
-              click: () =>
-                sendProfileMenuAction({
-                  type: "clear-songs",
-                  profileId: p.id
-                })
-            }
-          ]
+          ...songs.map((s) => ({
+            label: s.label,
+            click: () =>
+              sendProfileMenuAction({
+                type: "remove-song",
+                profileId: p.id,
+                songKey: s.key
+              })
+          })),
+          { type: "separator" },
+          {
+            label: "Reset Semua Lagu di Profil Ini",
+            click: () =>
+              sendProfileMenuAction({
+                type: "clear-songs",
+                profileId: p.id
+              })
+          }
+        ]
         : [
-            {
-              label: "Belum ada lagu tersimpan",
-              enabled: false
-            }
-          ];
+          {
+            label: "Belum ada lagu tersimpan",
+            enabled: false
+          }
+        ];
 
     return {
       label: `${isActive ? "✓ " : "    "}${p.name}`,
@@ -346,7 +347,7 @@ function notifyProjectorStatus() {
     try {
       mainWindow.webContents.send("projector-status", isLive);
       mainWindow.webContents.send("outputs-status", { isLive, activeOutputIds });
-    } catch (_) {}
+    } catch (_) { }
   }
 }
 
@@ -354,7 +355,7 @@ function notifyIdentifyStatus(active, key = "") {
   if (mainWindow && !mainWindow.isDestroyed()) {
     try {
       mainWindow.webContents.send("identify-status", { active: Boolean(active), key: active ? String(key || "") : "" });
-    } catch (_) {}
+    } catch (_) { }
   }
 }
 
@@ -363,7 +364,7 @@ function notifyLivePopoutStatus() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     try {
       mainWindow.webContents.send("live-popout-status", isOpen);
-    } catch (_) {}
+    } catch (_) { }
   }
 }
 
@@ -405,7 +406,7 @@ function enforceAlwaysOnTop(win) {
   } catch (_) {
     try {
       win.setAlwaysOnTop(true, "screen-saver");
-    } catch (__) {}
+    } catch (__) { }
   }
 }
 
@@ -467,7 +468,7 @@ function createMainWindow() {
     if (!hasCheckedStartupUpdate && app.isPackaged) {
       hasCheckedStartupUpdate = true;
       setTimeout(() => {
-        runUpdateCheck("startup").catch(() => {});
+        runUpdateCheck("startup").catch(() => { });
       }, 1500);
     }
   });
@@ -519,7 +520,7 @@ function resolveTargetDisplay({ displayId = "", displayIndex = 1 } = {}) {
         }
         return resolveElectronDisplayForWindows(chosenWin);
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   const electronDisplays = screen.getAllDisplays();
@@ -633,7 +634,7 @@ function closeAllProjectorOutputs() {
   for (const win of wins) {
     try {
       if (win && !win.isDestroyed()) win.close();
-    } catch (_) {}
+    } catch (_) { }
   }
   notifyProjectorStatus();
 }
@@ -651,7 +652,7 @@ function syncProjectorOutputs(outputsList = []) {
       projectorWindows.delete(id);
       try {
         if (win && !win.isDestroyed()) win.close();
-      } catch (_) {}
+      } catch (_) { }
     }
   }
 
@@ -672,7 +673,7 @@ function closeIdentifyOverlays() {
   for (const win of list) {
     try {
       if (win && !win.isDestroyed()) win.destroy();
-    } catch (_) {}
+    } catch (_) { }
   }
   notifyIdentifyStatus(false, "");
 }
@@ -683,8 +684,8 @@ function toggleIdentifyOverlays(descriptors = []) {
     list && list.length === 1 && list[0]?.key
       ? String(list[0].key)
       : list && list.length === 1 && list[0]?.outputId
-      ? String(list[0].outputId)
-      : "all";
+        ? String(list[0].outputId)
+        : "all";
 
   if (identifyWindows.size > 0) {
     const isSameTarget = activeIdentifyKey === requestedKey;
@@ -756,7 +757,7 @@ function toggleIdentifyOverlays(descriptors = []) {
     win.setMenu(null);
     try {
       win.setIgnoreMouseEvents(true);
-    } catch (_) {}
+    } catch (_) { }
 
     const identifyHtml = `<!doctype html><html><head><meta charset="utf-8"><style>
       html,body{margin:0;padding:0;width:100vw;height:100vh;overflow:hidden;background:transparent;}
@@ -959,6 +960,15 @@ ipcMain.handle("resolve-slide-theme", (_event, payload) => {
   }
 });
 
+ipcMain.handle("resolve-active-props", (_event, payload) => {
+  try {
+    return resolveActiveProps(payload);
+  } catch (err) {
+    console.warn("resolve-active-props failed:", err);
+    return [];
+  }
+});
+
 ipcMain.handle("resolve-media-item", (_event, payload) => {
   try {
     return resolveMediaItem(payload);
@@ -1084,9 +1094,9 @@ ipcMain.on("sync-profile-menu", (_event, payload) => {
         name: String(p.name || "Profil"),
         savedSongs: Array.isArray(p.savedSongs)
           ? p.savedSongs.map((s) => ({
-              key: String(s.key || ""),
-              label: String(s.label || "")
-            }))
+            key: String(s.key || ""),
+            label: String(s.label || "")
+          }))
           : []
       }))
     };
@@ -1206,11 +1216,64 @@ if (process.platform === "win32") {
   app.setAppUserModelId("com.lyricanimator.propresenter");
 }
 
+function isAllowedLocalOrigin(rawUrl) {
+  const url = String(rawUrl || "").trim().toLowerCase();
+  if (!url) return false;
+  return (
+    url.startsWith("file://") ||
+    url.startsWith("http://127.0.0.1") ||
+    url.startsWith("http://localhost") ||
+    url.startsWith("https://127.0.0.1") ||
+    url.startsWith("https://localhost")
+  );
+}
+
 app.whenReady().then(() => {
+  // Restrict media permissions strictly to video-only capture on local app origins
+  if (session?.defaultSession) {
+    session.defaultSession.setPermissionCheckHandler(
+      (webContents, permission, requestingOrigin, details) => {
+        const origin = requestingOrigin || webContents?.getURL?.() || "";
+        if (!isAllowedLocalOrigin(origin)) return false;
+        if (permission === "media") {
+          const mediaType = details?.mediaType;
+          return !mediaType || mediaType === "video";
+        }
+        return (
+          permission === "fullscreen" ||
+          permission === "clipboard-sanitized-write" ||
+          permission === "clipboard-read"
+        );
+      }
+    );
+
+    session.defaultSession.setPermissionRequestHandler(
+      (webContents, permission, callback, details) => {
+        const origin = details?.requestingUrl || webContents?.getURL?.() || "";
+        if (!isAllowedLocalOrigin(origin)) {
+          callback(false);
+          return;
+        }
+        if (permission === "media") {
+          const types = Array.isArray(details?.mediaTypes) ? details.mediaTypes : [];
+          const allowVideoOnly =
+            types.length === 0 || (types.includes("video") && !types.includes("audio"));
+          callback(allowVideoOnly);
+          return;
+        }
+        callback(
+          permission === "fullscreen" ||
+          permission === "clipboard-sanitized-write" ||
+          permission === "clipboard-read"
+        );
+      }
+    );
+  }
+
   if (process.platform === "darwin" && app.dock?.setIcon) {
     try {
       app.dock.setIcon(APP_PNG_ICON_PATH);
-    } catch (_) {}
+    } catch (_) { }
   }
   buildAndSetAppMenu();
   createMainWindow();
@@ -1225,7 +1288,7 @@ app.whenReady().then(() => {
       } else {
         enforceAlwaysOnTop(mainWindow);
       }
-    } catch (_) {}
+    } catch (_) { }
   });
 
   motionStudioController = registerMotionStudioIpc({
@@ -1283,28 +1346,28 @@ app.whenReady().then(() => {
 app.on("before-quit", () => {
   try {
     closeIdentifyOverlays();
-  } catch (_) {}
+  } catch (_) { }
   try {
     disposeVideoCache();
-  } catch (_) {}
+  } catch (_) { }
   try {
     motionStudioController?.dispose?.();
-  } catch (_) {}
+  } catch (_) { }
 });
 
 app.on("will-quit", () => {
   try {
     closeIdentifyOverlays();
-  } catch (_) {}
+  } catch (_) { }
   try {
     closeAllProjectorOutputs();
-  } catch (_) {}
+  } catch (_) { }
   try {
     disposeVideoCache();
-  } catch (_) {}
+  } catch (_) { }
   try {
     motionStudioController?.dispose?.();
-  } catch (_) {}
+  } catch (_) { }
   stopProPresenterDiscovery();
   remoteControlServer.close();
 });

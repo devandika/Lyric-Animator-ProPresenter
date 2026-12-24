@@ -8,6 +8,9 @@ import {
   doesThemeHaveSlideVideo
 } from "./ThemedLyricStage";
 import { MediaLayer } from "./MediaLayer";
+import { PropsLayer } from "./PropsLayer";
+import { VideoInputLayer } from "./VideoInputLayer";
+import { loadVideoInputConfig, sanitizeVideoInputConfig } from "../lib/videoInputConfig";
 import { MotionLyricOverlay } from "./motion/MotionLyricOverlay";
 
 /**
@@ -29,8 +32,13 @@ export function ProjectorOutputView({ isPopout = false, outputId = "" }) {
     activeMedia: null,
     mediaTransition: null,
     slideTransition: null,
-    stageMessage: ""
+    stageMessage: "",
+    showVideoInput: false,
+    activePropLayouts: [],
+    propLiveText: "",
+    propCueTextBoxes: []
   });
+  const [videoInputConfig, setVideoInputConfig] = useState(() => loadVideoInputConfig());
   const [motionClipState, setMotionClipState] = useState({
     activeClip: null,
     nextClip: null
@@ -88,6 +96,8 @@ export function ProjectorOutputView({ isPopout = false, outputId = "" }) {
         setSlideText(data.text || "");
       } else if (data?.type === "CONFIG_UPDATE" && data.config) {
         setConfig(data.config);
+      } else if (data?.type === "VIDEO_INPUT_CONFIG_UPDATE") {
+        setVideoInputConfig(sanitizeVideoInputConfig(data.videoInputConfig));
       } else if (data?.type === "THEME_UPDATE") {
         if (!matchesTarget(data)) return;
         trackPrimaryFlag(data);
@@ -106,6 +116,9 @@ export function ProjectorOutputView({ isPopout = false, outputId = "" }) {
           nextClip: data.nextClip || null
         });
       } else if (data?.type === "SYNC_STATE") {
+        if (data.videoInputConfig) {
+          setVideoInputConfig(sanitizeVideoInputConfig(data.videoInputConfig));
+        }
         if (data.primaryOutputId) {
           isPrimaryTargetRef.current =
             isPopout || !effectiveTargetId || data.primaryOutputId === effectiveTargetId;
@@ -245,8 +258,29 @@ export function ProjectorOutputView({ isPopout = false, outputId = "" }) {
     } catch (_) {}
   }, []);
 
+  const handleVideoInputStatusChange = useCallback(
+    (status) => {
+      if (!bcRef.current) return;
+      try {
+        bcRef.current.postMessage({
+          type: "VIDEO_INPUT_STATUS",
+          outputId: effectiveTargetIdRef.current || (isPopout ? "live-popout" : "projector"),
+          status
+        });
+      } catch (_) {}
+    },
+    [isPopout]
+  );
+
   const content = (
     <>
+      <VideoInputLayer
+        deviceId={videoInputConfig.deviceId}
+        label={videoInputConfig.label}
+        visible={Boolean(layerState.showVideoInput)}
+        transition={layerState.mediaTransition}
+        onStatusChange={handleVideoInputStatusChange}
+      />
       <MediaLayer
         media={layerState.activeMedia}
         transition={layerState.mediaTransition}
@@ -274,6 +308,11 @@ export function ProjectorOutputView({ isPopout = false, outputId = "" }) {
         countdownRuntime={countdownRuntime}
         isInteractiveCountdown={false}
         onSlideVideoTelemetry={handleSlideVideoTelemetry}
+      />
+      <PropsLayer
+        props={layerState.activePropLayouts}
+        liveText={layerState.propLiveText || ""}
+        cueTextBoxes={layerState.propCueTextBoxes || []}
       />
       {layerState.stageMessage && (
         <div className="pro-message-overlay">{layerState.stageMessage}</div>

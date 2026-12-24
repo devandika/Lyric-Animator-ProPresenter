@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import TimePicker from "react-time-picker";
 import "react-time-picker/dist/TimePicker.css";
 import "react-clock/dist/Clock.css";
@@ -280,12 +280,52 @@ export function SettingsView({
   onIdentifyOutput = () => {},
   onRefreshAudienceScreens = () => {},
   onFetchScreensForEndpoint = async () => [],
-  onUpdateOutputs = null
+  onUpdateOutputs = null,
+  videoInputConfig = { deviceId: "", label: "" },
+  videoInputStatusByWindow = {},
+  onUpdateVideoInputConfig = null
 }) {
   const [activeTab, setActiveTab] = useState(initialTab || "connection");
   const [recordingId, setRecordingId] = useState(null);
   const [notice, setNotice] = useState("");
   const [outputTestStatusById, setOutputTestStatusById] = useState({});
+  const [videoDevices, setVideoDevices] = useState([]);
+  const [isScanningVideoDevices, setIsScanningVideoDevices] = useState(false);
+
+  const scanVideoDevices = useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) {
+      setVideoDevices([]);
+      return;
+    }
+    setIsScanningVideoDevices(true);
+    try {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      const cams = list
+        .filter((d) => d.kind === "videoinput")
+        .map((d, idx) => ({
+          deviceId: d.deviceId || "",
+          label: d.label || `Capture Card / Kamera ${idx + 1}`
+        }))
+        .filter((d) => Boolean(d.deviceId));
+      setVideoDevices(cams);
+    } catch (_) {
+      setVideoDevices([]);
+    } finally {
+      setIsScanningVideoDevices(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== "connection") return undefined;
+    scanVideoDevices();
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.addEventListener) {
+      return undefined;
+    }
+    navigator.mediaDevices.addEventListener("devicechange", scanVideoDevices);
+    return () => {
+      navigator.mediaDevices.removeEventListener("devicechange", scanVideoDevices);
+    };
+  }, [activeTab, scanVideoDevices]);
 
   // Connection & Auto-Discovery State
   const [discoveredDevices, setDiscoveredDevices] = useState([]);
@@ -1135,6 +1175,86 @@ export function SettingsView({
             </div>
           </section>
         )}
+
+        {activeTab === "connection" && (() => {
+          const statusEntries = Object.entries(videoInputStatusByWindow || {});
+          const errorEntry = statusEntries.find(([, st]) => st?.state === "error");
+          const readyCount = statusEntries.filter(([, st]) => st?.state === "ready").length;
+          const isConnecting = statusEntries.some(([, st]) => st?.state === "connecting");
+          const selectedId = videoInputConfig?.deviceId || "";
+          const hasSelectedInList =
+            !selectedId || videoDevices.some((d) => d.deviceId === selectedId);
+
+          return (
+            <section className="card settings-card video-input-settings-section">
+              <div className="settings-card-head">
+                <div>
+                  <h3 className="card-title" style={{ margin: 0 }}>
+                    Live Input (Capture Card dari Switcher)
+                  </h3>
+                  <p className="col-desc" style={{ margin: "4px 0 0" }}>
+                    Pengaturan global (terpisah dari Profil). Stream selalu standby 0ms dan otomatis tampil/sembunyi mengikuti status Live Input &amp; Look ProPresenter dengan transisi fade layer background.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={scanVideoDevices}
+                  disabled={isScanningVideoDevices}
+                >
+                  {isScanningVideoDevices ? "Memindai..." : "↻ Refresh Device"}
+                </button>
+              </div>
+
+              <div className="form-group" style={{ marginTop: "12px" }}>
+                <label>Sumber Capture Card / Kamera</label>
+                <select
+                  value={selectedId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    const match = videoDevices.find((d) => d.deviceId === nextId);
+                    onUpdateVideoInputConfig?.({
+                      deviceId: nextId,
+                      label: match?.label || ""
+                    });
+                  }}
+                >
+                  <option value="">Tidak Ada (Nonaktif)</option>
+                  {!hasSelectedInList && selectedId && (
+                    <option value={selectedId}>
+                      {videoInputConfig?.label || selectedId} (Tidak terdeteksi)
+                    </option>
+                  )}
+                  {videoDevices.map((dev) => (
+                    <option key={dev.deviceId} value={dev.deviceId}>
+                      {dev.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedId && (
+                <div
+                  className={`video-input-status-line ${
+                    errorEntry ? "err" : readyCount > 0 ? "ok" : "wait"
+                  }`}
+                >
+                  {errorEntry
+                    ? `⚠ (${errorEntry[0] === "main" ? "Preview Utama" : errorEntry[0]}) ${errorEntry[1].message}`
+                    : readyCount > 0
+                    ? `● Standby aktif (${readyCount} jendela siap) — penuh 16:9 saat Live Input aktif.`
+                    : isConnecting
+                    ? "○ Menghubungkan ke capture card..."
+                    : "○ Menunggu status capture card..."}
+                </div>
+              )}
+
+              <p className="col-desc" style={{ margin: "8px 0 0", fontSize: "0.75rem" }}>
+                Tips: Kosongkan device fisik di pengaturan Video Input ProPresenter agar capture card tidak bentrok; cukup atur centang <strong>Video Input</strong> di tiap <em>Look</em> ProPresenter.
+              </p>
+            </section>
+          );
+        })()}
 
         {/* =========================================================
             TAB 2: ⏱ Hitung Mundur & Teks (Independen & Berbarengan)

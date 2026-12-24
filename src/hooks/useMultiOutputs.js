@@ -20,7 +20,11 @@ function createOutputRuntime() {
       activeMedia: null,
       mediaTransition: null,
       slideTransition: null,
-      stageMessage: ""
+      stageMessage: "",
+      showVideoInput: false,
+      activePropLayouts: [],
+      propLiveText: "",
+      propCueTextBoxes: []
     },
     motionClipState: { activeClip: null, nextClip: null },
     lastThemeVersion: "",
@@ -59,6 +63,7 @@ export function useMultiOutputs({
   const secondaryRuntimesRef = useRef(new Map());
   const defaultScreenUuidByConnRef = useRef(new Map());
   const mediaCacheByConnRef = useRef(new Map());
+  const propsCacheByConnRef = useRef(new Map());
   const layerTransitionsByConnRef = useRef(new Map());
   const [secondaryConnStatusByKey, setSecondaryConnStatusByKey] = useState({});
   const [secondaryScreensByKey, setSecondaryScreensByKey] = useState({});
@@ -128,10 +133,64 @@ export function useMultiOutputs({
   const syncOutputLayers = useCallback(
     async ({ output, connCfg, meta, lookInfo, rt, layerTransitions }) => {
       const lookScr = lookInfo?.lookScreen || null;
-      const showMediaLayer = Boolean(meta?.layers?.media && lookScr?.media !== false);
-      const showMessageOverlay = Boolean(
-        meta?.layers?.messages && lookScr?.messages !== false && meta?.stageMessage
+      const showVideoInput = Boolean(
+        meta?.layers?.video_input && lookInfo?.videoInputAllowed !== false
       );
+      const showProps = Boolean(meta?.layers?.props && lookInfo?.propsAllowed !== false);
+      const showMediaLayer = Boolean(meta?.layers?.media && lookInfo?.mediaAllowed !== false);
+      const showMessageOverlay = Boolean(
+        meta?.layers?.messages && lookInfo?.messagesAllowed !== false && meta?.stageMessage
+      );
+
+      let activePropLayouts = [];
+      if (showProps && Array.isArray(meta?.activeProps) && meta.activeProps.length > 0) {
+        let propsCache = propsCacheByConnRef.current.get(connCfg.connKey);
+        if (!propsCache) {
+          propsCache = new Map();
+          propsCacheByConnRef.current.set(connCfg.connKey, propsCache);
+        }
+        const effWs = connCfg.customWorkspaceDir || "";
+        const uncached = meta.activeProps.filter((ap) => {
+          const u = String(ap?.uuid || "").toLowerCase();
+          const n = String(ap?.name || "").trim().toLowerCase();
+          return !propsCache.has(`${effWs}:${u || n}`);
+        });
+        if (uncached.length > 0 && window.electronAPI?.resolveActiveProps) {
+          try {
+            const resolvedLocal =
+              (await window.electronAPI.resolveActiveProps({
+                activeProps: uncached,
+                customWorkspaceDir: effWs,
+                proHost: connCfg.host
+              })) || [];
+            const byUuid = new Map();
+            const byName = new Map();
+            for (const lp of resolvedLocal) {
+              if (lp?.uuid) byUuid.set(String(lp.uuid).toLowerCase(), lp);
+              if (lp?.name) byName.set(String(lp.name).toLowerCase(), lp);
+            }
+            for (const ap of uncached) {
+              const u = String(ap?.uuid || "").toLowerCase();
+              const n = String(ap?.name || "").trim();
+              const match = (u && byUuid.get(u)) || (n && byName.get(n.toLowerCase())) || null;
+              if (match) {
+                propsCache.set(`${effWs}:${u || n.toLowerCase()}`, match);
+              }
+            }
+          } catch (_) {}
+        }
+        activePropLayouts = meta.activeProps.map((ap) => {
+          const u = String(ap?.uuid || "").toLowerCase();
+          const n = String(ap?.name || "").trim();
+          const match = propsCache.get(`${effWs}:${u || n.toLowerCase()}`) || null;
+          const thumbnailUrl = u
+            ? `http://${connCfg.host}:${connCfg.port}/v1/prop/${u}/thumbnail?quality=1920`
+            : "";
+          return match
+            ? { ...match, thumbnailUrl }
+            : { uuid: u, name: n, layout: null, transition: null, thumbnailUrl };
+        });
+      }
 
       let resolvedPlaylistMedia = null;
       let thumbUrl = "";
@@ -179,14 +238,40 @@ export function useMultiOutputs({
 
       const effTransitions = layerTransitions || { media: null, slide: null };
       const stageMessage = showMessageOverlay ? meta?.stageMessage || "" : "";
-      const mediaKey = JSON.stringify({ nextMedia, layerTransitions: effTransitions, stageMessage });
+      const propLiveText =
+        showProps && meta?.layers?.slide !== false
+          ? String(meta?.liveText || rt.text || "").trim()
+          : "";
+      const propCueTextBoxes =
+        showProps && Array.isArray(rt.themeInfo?.cueTextBoxes)
+          ? rt.themeInfo.cueTextBoxes
+          : [];
+      const propsKey = activePropLayouts
+        .map((p) => `${p.uuid || p.name}:${p.layout?.elements?.length || 0}:${p.thumbnailUrl ? 1 : 0}`)
+        .join(",");
+      const propCueKey = propCueTextBoxes
+        .map((b) => `${b.name || ""}:${b.text?.plainText || ""}`)
+        .join("|");
+      const mediaKey = JSON.stringify({
+        nextMedia,
+        layerTransitions: effTransitions,
+        stageMessage,
+        showVideoInput,
+        propsKey,
+        propLiveText,
+        propCueKey
+      });
       if (mediaKey !== rt.lastMediaKey) {
         rt.lastMediaKey = mediaKey;
         rt.layerState = {
           activeMedia: nextMedia,
           mediaTransition: effTransitions.media || null,
           slideTransition: effTransitions.slide || null,
-          stageMessage
+          stageMessage,
+          showVideoInput,
+          activePropLayouts,
+          propLiveText,
+          propCueTextBoxes
         };
         emitToOutput(output.id, rt, {
           type: "LAYER_STATE_UPDATE",

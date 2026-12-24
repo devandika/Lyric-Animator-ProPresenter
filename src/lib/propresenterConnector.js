@@ -464,6 +464,34 @@ export class ProPresenterConnector {
       });
   }
 
+  async fetchPropsSnapshot(timeoutMs = 150) {
+    if (this.isManualClosed || !this.isConnected) return null;
+    const baseUrl = `http://${this.host}:${this.port}`;
+    try {
+      const propsJson = await fetchJsonWithTimeout(`${baseUrl}/v1/props`, timeoutMs);
+      if (this.isManualClosed || !Array.isArray(propsJson)) return null;
+      this.latestState.propsJson = propsJson;
+      return extractActiveProps(propsJson);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async fetchSlideSnapshot(timeoutMs = 150) {
+    if (this.isManualClosed || !this.isConnected) return null;
+    const baseUrl = `http://${this.host}:${this.port}`;
+    try {
+      const slideJson = await fetchJsonWithTimeout(`${baseUrl}/v1/status/slide`, timeoutMs);
+      if (this.isManualClosed || !slideJson) return null;
+      return {
+        text: String(slideJson?.current?.text || "").trim(),
+        uuid: String(slideJson?.current?.uuid || "").trim().toLowerCase()
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   processLatestState(baseUrl, { skipAsyncPresRefresh = false } = {}) {
     const { slideJson, layersJson, lookJson, mediaActiveJson, propsJson, stageMsg, annObj } =
       this.latestState;
@@ -588,6 +616,9 @@ export class ProPresenterConnector {
 
     // Always emit slide text/UUID immediately without waiting for screens or presentation JSON
     if (isSlideChanged) {
+      if (layersJson?.props) {
+        this.refreshActivePropsAsync(baseUrl);
+      }
       this.lastSlideVisible = slideLayerActive;
       this.emitSlideChange(effectiveText, effectiveUuid, neighborInfo.matchedIdx);
     }

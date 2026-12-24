@@ -216,12 +216,11 @@ export function findDuplicateDisplayConflicts(outputs = [], screensList = []) {
   };
 }
 
-export function extractLookThemeSlideUuid(lookScr) {
-  if (!lookScr) return "";
-  const raw = lookScr.presentation;
+function extractUuidFromRef(raw) {
   if (!raw) return "";
   if (typeof raw === "string") {
     const clean = raw.trim();
+    if (!clean) return "";
     if (clean.includes(":")) {
       const parts = clean.split(":").map((s) => s.trim()).filter(Boolean);
       return parts[parts.length - 1] || "";
@@ -232,6 +231,28 @@ export function extractLookThemeSlideUuid(lookScr) {
     return String(raw.slide?.uuid || raw.id?.uuid || raw.uuid || "").trim();
   }
   return "";
+}
+
+export function extractLookThemeSlideUuid(lookScr) {
+  if (!lookScr) return "";
+  // Support OpenAPI variants across ProPresenter 7/20+: `presentation`, `template`, or `theme`
+  return (
+    extractUuidFromRef(lookScr.presentation) ||
+    extractUuidFromRef(lookScr.template) ||
+    extractUuidFromRef(lookScr.theme) ||
+    ""
+  );
+}
+
+export function isLookLayerEnabled(lookScr, layerKey) {
+  if (!lookScr || typeof lookScr !== "object") return true;
+  const direct = lookScr[layerKey];
+  if (direct === false) return false;
+  if (direct && typeof direct === "object" && direct.enabled === false) return false;
+  const nested = lookScr.layers?.[layerKey];
+  if (nested === false) return false;
+  if (nested && typeof nested === "object" && nested.enabled === false) return false;
+  return true;
 }
 
 /**
@@ -282,14 +303,20 @@ export function resolveOutputLookScreen(meta, output, defaultScreenUuid = "") {
     if (matchUuid) {
       lookScreen =
         lookScreens.find(
-          (ls) => normalizeUuid(ls?.id?.uuid || ls?.uuid || ls?.screen_uuid) === matchUuid
+          (ls) =>
+            normalizeUuid(
+              ls?.id?.uuid || ls?.screen?.uuid || ls?.uuid || ls?.screen_uuid
+            ) === matchUuid
         ) || null;
     }
     if (!lookScreen && audienceScreen?.name) {
       const matchName = String(audienceScreen.name).trim().toLowerCase();
       lookScreen =
         lookScreens.find(
-          (ls) => String(ls?.id?.name || ls?.name || "").trim().toLowerCase() === matchName
+          (ls) =>
+            String(ls?.id?.name || ls?.screen?.name || ls?.name || "")
+              .trim()
+              .toLowerCase() === matchName
         ) || null;
     }
     if (!lookScreen) {
@@ -302,7 +329,11 @@ export function resolveOutputLookScreen(meta, output, defaultScreenUuid = "") {
     audienceScreen,
     lookScreen,
     themeSlideUuid: extractLookThemeSlideUuid(lookScreen),
-    slideAllowed: lookScreen?.slide !== false
+    slideAllowed: isLookLayerEnabled(lookScreen, "slide"),
+    mediaAllowed: isLookLayerEnabled(lookScreen, "media"),
+    videoInputAllowed: isLookLayerEnabled(lookScreen, "video_input"),
+    propsAllowed: isLookLayerEnabled(lookScreen, "props"),
+    messagesAllowed: isLookLayerEnabled(lookScreen, "messages")
   };
 }
 
